@@ -1,0 +1,16 @@
+{
+  "name": "AMOLED",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "colors": {
+    "background": "#000000",
+    "surface": "#0E0E0E",
+    "primary": "#FF9F1C",
+    "secondary": "#FFBF69",
+    "text": "#F2F2F2",
+    "textMuted": "#7A7A7A"
+  },
+  "shape": { "radius": 8 },
+  "typography": { "fontScale": 0.95, "fontFamily": null },
+  "layout": { "stationView": "list", "playerBar": "docked", "showArtwork": false }
+}

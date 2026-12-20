@@ -1,0 +1,17 @@
+{
+  "name": "Закат",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "colors": {
+    "background": "#2D1B4E",
+    "surface": "#992A1747",
+    "primary": "#FFB86B",
+    "secondary": "#FF6B9A",
+    "text": "#FFF1E6",
+    "textMuted": "#D4B6C9"
+  },
+  "gradient": ["#2D1B4E", "#B5446E"],
+  "shape": { "radius": 28 },
+  "typography": { "fontScale": 1.05, "fontFamily": null },
+  "layout": { "stationView": "grid", "playerBar": "floating", "showArtwork": true }
+}

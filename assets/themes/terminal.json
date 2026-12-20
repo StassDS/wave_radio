@@ -1,0 +1,16 @@
+{
+  "name": "Терминал",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "colors": {
+    "background": "#0A0F0A",
+    "surface": "#101A10",
+    "primary": "#33FF66",
+    "secondary": "#B6FF00",
+    "text": "#CFFFD8",
+    "textMuted": "#5E8F6A"
+  },
+  "shape": { "radius": 2 },
+  "typography": { "fontScale": 0.95, "fontFamily": "monospace" },
+  "layout": { "stationView": "list", "playerBar": "docked", "showArtwork": false }
+}

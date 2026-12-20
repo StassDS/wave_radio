@@ -1,0 +1,16 @@
+{
+  "name": "Дневная",
+  "author": "Wave Radio",
+  "brightness": "light",
+  "colors": {
+    "background": "#F4F5F8",
+    "surface": "#FFFFFF",
+    "primary": "#3B5BDB",
+    "secondary": "#12B886",
+    "text": "#1B1E27",
+    "textMuted": "#6B7280"
+  },
+  "shape": { "radius": 14 },
+  "typography": { "fontScale": 1.0, "fontFamily": null },
+  "layout": { "stationView": "list", "playerBar": "docked", "showArtwork": true }
+}

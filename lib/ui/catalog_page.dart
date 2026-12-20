@@ -1,0 +1,189 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models/station.dart';
+import '../services/radio_browser_api.dart';
+import '../widgets/station_views.dart';
+
+class CatalogPage extends StatefulWidget {
+  const CatalogPage({super.key});
+
+  @override
+  State<CatalogPage> createState() => _CatalogPageState();
+}
+
+class _CatalogPageState extends State<CatalogPage> {
+  static const _tags = [
+    'pop', 'rock', 'jazz', 'electronic', 'classical', 'news', 'hiphop', 'ambient',
+  ];
+
+  static const _countries = <String, String?>{
+    'Все страны': null,
+    'Россия': 'RU',
+    'Франция': 'FR',
+    'Германия': 'DE',
+    'США': 'US',
+    'Великобритания': 'GB',
+    'Украина': 'UA',
+  };
+
+  final _controller = TextEditingController();
+  Timer? _debounce;
+  String? _tag;
+  String? _country;
+  List<Station> _stations = const [];
+  bool _loading = false;
+  String? _error;
+  int _requestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final id = ++_requestId;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await context.read<RadioBrowserApi>().search(
+            query: _controller.text,
+            tag: _tag,
+            countryCode: _country,
+          );
+      if (!mounted || id != _requestId) return;
+      setState(() {
+        _stations = result;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || id != _requestId) return;
+      setState(() {
+        _error = 'Не удалось загрузить станции.\nПроверьте интернет и повторите.';
+        _loading = false;
+      });
+    }
+  }
+
+  void _onQueryChanged(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 450), _load);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  onChanged: _onQueryChanged,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Поиск станции',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _controller.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _controller.clear();
+                              _load();
+                            },
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<String?>(
+                  value: _country,
+                  borderRadius: BorderRadius.circular(12),
+                  items: [
+                    for (final e in _countries.entries)
+                      DropdownMenuItem<String?>(
+                        value: e.value,
+                        child: Text(e.key),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _country = v);
+                    _load();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: _tags.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, i) {
+              final tag = _tags[i];
+              return ChoiceChip(
+                label: Text(tag),
+                selected: _tag == tag,
+                onSelected: (sel) {
+                  setState(() => _tag = sel ? tag : null);
+                  _load();
+                },
+              );
+            },
+          ),
+        ),
+        Expanded(child: _buildResults(context)),
+      ],
+    );
+  }
+
+  Widget _buildResults(BuildContext context) {
+    if (_loading && _stations.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Повторить'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_stations.isEmpty) {
+      return const Center(child: Text('Ничего не найдено'));
+    }
+    return Stack(
+      children: [
+        StationCollection(stations: _stations),
+        if (_loading) const LinearProgressIndicator(minHeight: 2),
+      ],
+    );
+  }
+}

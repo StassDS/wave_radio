@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Wave Radio theme",
+  "type": "object",
+  "required": ["name", "colors"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "author": { "type": "string" },
+    "brightness": { "enum": ["dark", "light"], "default": "dark" },
+    "colors": {
+      "type": "object",
+      "properties": {
+        "background": { "$ref": "#/$defs/color" },
+        "surface": { "$ref": "#/$defs/color" },
+        "primary": { "$ref": "#/$defs/color" },
+        "secondary": { "$ref": "#/$defs/color" },
+        "text": { "$ref": "#/$defs/color" },
+        "textMuted": { "$ref": "#/$defs/color" }
+      },
+      "additionalProperties": false
+    },
+    "gradient": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/color" },
+      "minItems": 2
+    },
+    "shape": {
+      "type": "object",
+      "properties": { "radius": { "type": "number", "minimum": 0, "maximum": 40 } },
+      "additionalProperties": false
+    },
+    "typography": {
+      "type": "object",
+      "properties": {
+        "fontScale": { "type": "number", "minimum": 0.8, "maximum": 1.4 },
+        "fontFamily": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "layout": {
+      "type": "object",
+      "properties": {
+        "stationView": { "enum": ["list", "grid"] },
+        "playerBar": { "enum": ["docked", "floating"] },
+        "showArtwork": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "color": { "type": "string", "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$" }
+  }
+}

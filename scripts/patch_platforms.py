@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Донастраивает платформенные папки, которые создаёт `flutter create`.
+
+Скрипт идемпотентный — его можно запускать сколько угодно раз.
+
+media_kit: отключает Lua-скрипты libmpv (см. patch_media_kit) — без этого на
+         Linux с системным libmpv+LuaJIT программа падает с SIGSEGV.
+Android: интернет, http-потоки, фоновое воспроизведение (audio_service),
+         название приложения.
+Linux:   цвет заголовка окна из Dart (канал wave_radio/window), название
+         и размер окна.
+"""
+import json
+import re
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def write(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+# ----------------------------------------------------------------------
+# Android
+# ----------------------------------------------------------------------
+ANDROID_PERMISSIONS = [
+    "android.permission.INTERNET",
+    "android.permission.WAKE_LOCK",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+    "android.permission.POST_NOTIFICATIONS",
+]
+
+ANDROID_SERVICES = """
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="true"
+            tools:ignore="Instantiatable">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+"""
+
+
+def patch_android() -> None:
+    manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
+    if not manifest.exists():
+        return
+    text = read(manifest)
+    original = text
+
+    if "xmlns:tools" not in text:
+        text = text.replace(
+            "<manifest ",
+            '<manifest xmlns:tools="http://schemas.android.com/tools" ',
+            1,
+        )
+
+    for perm in ANDROID_PERMISSIONS:
+        if perm not in text:
+            text = text.replace(
+                "<application",
+                f'<uses-permission android:name="{perm}" />\n    <application',
+                1,
+            )
+
+    if "usesCleartextTraffic" not in text:
+        text = text.replace(
+            "<application",
+            '<application android:usesCleartextTraffic="true"',
+            1,
+        )
+
+    if "com.ryanheise.audioservice.AudioService" not in text:
+        text = text.replace("</application>", ANDROID_SERVICES + "    </application>", 1)
+
+    text = re.sub(r'android:label="[^"]*"', 'android:label="Волна"', text, count=1)
+
+    if text != original:
+        write(manifest, text)
+        print("Android: AndroidManifest.xml обновлён")
+
+    # MainActivity должна наследоваться от AudioServiceActivity
+    for activity in (ROOT / "android/app/src/main").rglob("MainActivity.kt"):
+        code = read(activity)
+        if "AudioServiceActivity" in code:
+            continue
+        code = code.replace(
+            "import io.flutter.embedding.android.FlutterActivity",
+            "import com.ryanheise.audioservice.AudioServiceActivity",
+        ).replace("FlutterActivity()", "AudioServiceActivity()")
+        write(activity, code)
+        print(f"Android: {activity.name} обновлён")
+
+
+# ----------------------------------------------------------------------
+# Linux: цвет заголовка окна (GTK headerbar)
+# ----------------------------------------------------------------------
+LINUX_HANDLER = r"""
+// --- Wave Radio: цвет заголовка окна, управляется из Dart ---------------
+static GtkCssProvider* wave_css_provider = nullptr;
+
+static gboolean wave_is_hex_color(const gchar* s) {
+  if (s == nullptr || strlen(s) != 7 || s[0] != '#') return FALSE;
+  for (int i = 1; i < 7; i++) {
+    if (!g_ascii_isxdigit(s[i])) return FALSE;
+  }
+  return TRUE;
+}
+
+static void wave_apply_css(const gchar* css) {
+  if (wave_css_provider == nullptr) {
+    wave_css_provider = gtk_css_provider_new();
+    gtk_style_context_add_provider_for_screen(
+        gdk_screen_get_default(), GTK_STYLE_PROVIDER(wave_css_provider),
+        GTK_STYLE_PROVIDER_PRIORITY_USER);
+  }
+  gtk_css_provider_load_from_data(wave_css_provider, css, -1, nullptr);
+}
+
+static void wave_window_method_call_cb(FlMethodChannel* channel,
+                                       FlMethodCall* method_call,
+                                       gpointer user_data) {
+  g_autoptr(FlMethodResponse) response = nullptr;
+  const gchar* name = fl_method_call_get_name(method_call);
+
+  if (strcmp(name, "setColors") == 0) {
+    FlValue* args = fl_method_call_get_args(method_call);
+    const gchar* bg = nullptr;
+    const gchar* fg = nullptr;
+    if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+      FlValue* v_bg = fl_value_lookup_string(args, "background");
+      FlValue* v_fg = fl_value_lookup_string(args, "foreground");
+      if (v_bg != nullptr && fl_value_get_type(v_bg) == FL_VALUE_TYPE_STRING) {
+        bg = fl_value_get_string(v_bg);
+      }
+      if (v_fg != nullptr && fl_value_get_type(v_fg) == FL_VALUE_TYPE_STRING) {
+        fg = fl_value_get_string(v_fg);
+      }
+    }
+    if (wave_is_hex_color(bg) && wave_is_hex_color(fg)) {
+      g_autoptr(GString) css = g_string_new("");
+      g_string_append_printf(css,
+          "headerbar, headerbar.titlebar, .titlebar { background-image: none;"
+          " background-color: %s; color: %s; border-color: %s;"
+          " box-shadow: none; text-shadow: none; }\n", bg, fg, bg);
+      g_string_append_printf(css,
+          "headerbar:backdrop, .titlebar:backdrop {"
+          " background-color: %s; color: %s; }\n", bg, fg);
+      g_string_append_printf(css,
+          "headerbar label, headerbar .title { color: %s; }\n", fg);
+      g_string_append_printf(css,
+          "headerbar button { color: %s; background-image: none;"
+          " background-color: transparent; border-color: transparent;"
+          " box-shadow: none; text-shadow: none; }\n", fg);
+      g_string_append_printf(css,
+          "headerbar button:hover { background-color: alpha(%s, 0.14); }\n", fg);
+      g_string_append_printf(css,
+          "headerbar button:active { background-color: alpha(%s, 0.24); }\n", fg);
+      g_string_append_printf(css,
+          "headerbar button image { color: %s; }\n", fg);
+      wave_apply_css(css->str);
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          "bad-args", "Expected #RRGGBB colours", nullptr));
+    }
+  } else if (strcmp(name, "reset") == 0) {
+    wave_apply_css("");
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+
+  fl_method_call_respond(method_call, response, nullptr);
+}
+// ------------------------------------------------------------------------
+
+"""
+
+LINUX_CHANNEL_SETUP = r"""
+  // Wave Radio: канал для смены цвета заголовка окна.
+  {
+    g_autoptr(FlStandardMethodCodec) wave_codec = fl_standard_method_codec_new();
+    FlMethodChannel* wave_channel = fl_method_channel_new(
+        fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+        "wave_radio/window", FL_METHOD_CODEC(wave_codec));
+    fl_method_channel_set_method_call_handler(
+        wave_channel, wave_window_method_call_cb, nullptr, nullptr);
+    // канал живёт до конца работы приложения, поэтому его не освобождаем
+  }
+"""
+
+
+def patch_linux() -> None:
+    src = ROOT / "linux/runner/my_application.cc"
+    if not src.exists():
+        return
+    text = read(src)
+    if "wave_radio/window" in text:
+        return
+
+    activate = "static void my_application_activate(GApplication* application) {"
+    register = "fl_register_plugins(FL_PLUGIN_REGISTRY(view));"
+    if activate not in text or register not in text:
+        print(
+            "Linux: не удалось найти нужные места в my_application.cc — "
+            "цвет заголовка окна работать не будет (остальное — да)."
+        )
+        return
+
+    if "#include <string.h>" not in text:
+        text = text.replace(
+            '#include "my_application.h"',
+            '#include "my_application.h"\n\n#include <string.h>',
+            1,
+        )
+    text = text.replace(activate, LINUX_HANDLER + activate, 1)
+    text = text.replace(register, register + "\n" + LINUX_CHANNEL_SETUP, 1)
+
+    # название окна и размер по умолчанию
+    text = re.sub(r'(set_title\([^;]*?)"wave_radio"', r'\1"Волна"', text)
+    text = re.sub(
+        r"gtk_window_set_default_size\(window, \d+, \d+\)",
+        "gtk_window_set_default_size(window, 1000, 680)",
+        text,
+    )
+    write(src, text)
+    print("Linux: my_application.cc обновлён")
+
+# ----------------------------------------------------------------------
+# media_kit: отключить встроенные Lua-скрипты libmpv
+# ----------------------------------------------------------------------
+# Системный libmpv (Arch, Fedora, Debian…) собран с LuaJIT. Когда любой из
+# встроенных скриптов (stats, console, osc, ytdl_hook…) выбрасывает ошибку Lua,
+# LuaJIT разворачивает стек через _Unwind_RaiseException, который подменяет
+# libflutter_linux_gtk.so — и процесс падает с SIGSEGV (поток «lua/stats»).
+# Плееру скрипты не нужны, поэтому отключаем их до инициализации libmpv.
+# Неизвестные опции libmpv молча игнорирует, так что список безопасен для
+# любых версий mpv.
+NO_LUA_MARKER = "WAVE_RADIO_NO_LUA_V2"
+OLD_BLOCK = re.compile(r"\n        // WAVE_RADIO_NO_LUA.*?'ytdl': 'no',", re.S)
+# Все встроенные Lua-скрипты mpv (player/scripting.c): osc, ytdl_hook, stats,
+# console, auto_profiles, select, positioning, commands, context_menu.
+NO_LUA_OPTIONS = """
+        // WAVE_RADIO_NO_LUA_V2: без Lua-скриптов libmpv (иначе SIGSEGV на Linux)
+        'load-scripts': 'no',
+        'osc': 'no',
+        'ytdl': 'no',
+        'load-stats-overlay': 'no',
+        'load-console': 'no',
+        'load-osd-console': 'no',
+        'load-auto-profiles': 'no',
+        'load-select': 'no',
+        'load-positioning': 'no',
+        'load-commands': 'no',
+        'load-context-menu': 'no',"""
+
+
+def media_kit_root():
+    cfg = ROOT / ".dart_tool" / "package_config.json"
+    if not cfg.exists():
+        return None
+    data = json.loads(read(cfg))
+    for pkg in data.get("packages", []):
+        if pkg.get("name") != "media_kit":
+            continue
+        uri = pkg["rootUri"]
+        if uri.startswith("file:"):
+            path = unquote(urlparse(uri).path)
+            if re.match(r"^/[A-Za-z]:", path):  # Windows: /C:/...
+                path = path[1:]
+            return Path(path)
+        return (cfg.parent / uri).resolve()
+    return None
+
+
+def patch_media_kit() -> None:
+    root = media_kit_root()
+    if root is None:
+        print("media_kit: не найден (сначала выполните `flutter pub get`)")
+        return
+    target = root / "lib/src/player/native/player/real.dart"
+    if not target.exists():
+        print(f"media_kit: нет файла {target}")
+        return
+    text = read(target)
+    if NO_LUA_MARKER in text:
+        return
+    text = OLD_BLOCK.sub("", text)  # обновление с первой версии патча
+    anchor = "final options = <String, String>{"
+    if anchor not in text:
+        print(
+            "media_kit: не удалось найти место для патча (другая версия пакета). "
+            "Если программа падает с SIGSEGV в libluajit — напишите об этом."
+        )
+        return
+    write(target, text.replace(anchor, anchor + NO_LUA_OPTIONS, 1))
+    print(f"media_kit: Lua-скрипты libmpv отключены ({target})")
+
+
+if __name__ == "__main__":
+    patch_android()
+    patch_linux()
+    patch_media_kit()

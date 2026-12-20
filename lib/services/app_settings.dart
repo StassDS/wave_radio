@@ -1,0 +1,118 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/station.dart';
+
+/// Размер буфера потока: меньше — быстрее старт, больше — устойчивее к обрывам.
+enum BufferMode { low, normal, high }
+
+/// Пользовательские настройки. Хранятся в SharedPreferences.
+class AppSettings extends ChangeNotifier {
+  AppSettings(this._prefs) {
+    coverArt = _prefs.getBool('cover_art') ?? true;
+    autoReconnect = _prefs.getBool('auto_reconnect') ?? true;
+    normalizeVolume = _prefs.getBool('normalize_volume') ?? false;
+    resumeOnStart = _prefs.getBool('resume_on_start') ?? false;
+    syncWindowChrome = _prefs.getBool('sync_window_chrome') ?? true;
+    saveIncomplete = _prefs.getBool('save_incomplete') ?? true;
+    checkUpdates = _prefs.getBool('check_updates') ?? true;
+    skippedVersion = _prefs.getString('skipped_version') ?? '';
+    bufferMode =
+        BufferMode.values[(_prefs.getInt('buffer_mode') ?? 1).clamp(0, 2).toInt()];
+    recordDir = _prefs.getString('record_dir') ?? '';
+    volume = _prefs.getDouble('volume') ?? 100;
+
+    final raw = _prefs.getString('last_station');
+    if (raw != null) {
+      try {
+        lastStation = Station.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+  }
+
+  final SharedPreferences _prefs;
+
+  bool coverArt = true;
+  bool autoReconnect = true;
+  bool normalizeVolume = false;
+  bool resumeOnStart = false;
+  bool syncWindowChrome = true;
+
+  /// Сохранять ли «неполные» треки (запись началась/оборвалась посреди трека).
+  bool saveIncomplete = true;
+  bool checkUpdates = true;
+  String skippedVersion = '';
+  BufferMode bufferMode = BufferMode.normal;
+
+  /// Пустая строка — папка по умолчанию.
+  String recordDir = '';
+  double volume = 100;
+  Station? lastStation;
+
+  void setCoverArt(bool v) => _setBool('cover_art', v, () => coverArt = v);
+
+  void setAutoReconnect(bool v) =>
+      _setBool('auto_reconnect', v, () => autoReconnect = v);
+
+  void setNormalizeVolume(bool v) =>
+      _setBool('normalize_volume', v, () => normalizeVolume = v);
+
+  void setResumeOnStart(bool v) =>
+      _setBool('resume_on_start', v, () => resumeOnStart = v);
+
+  void setSyncWindowChrome(bool v) =>
+      _setBool('sync_window_chrome', v, () => syncWindowChrome = v);
+
+  void setSaveIncomplete(bool v) =>
+      _setBool('save_incomplete', v, () => saveIncomplete = v);
+
+  void setCheckUpdates(bool v) =>
+      _setBool('check_updates', v, () => checkUpdates = v);
+
+  void setSkippedVersion(String v) {
+    skippedVersion = v;
+    _prefs.setString('skipped_version', v);
+    notifyListeners();
+  }
+
+  void setBufferMode(BufferMode m) {
+    bufferMode = m;
+    _prefs.setInt('buffer_mode', m.index);
+    notifyListeners();
+  }
+
+  void setRecordDir(String path) {
+    recordDir = path.trim();
+    _prefs.setString('record_dir', recordDir);
+    notifyListeners();
+  }
+
+  /// Громкость и последняя станция сохраняются без перерисовки интерфейса.
+  void saveVolume(double v) {
+    volume = v;
+    _prefs.setDouble('volume', v);
+  }
+
+  void saveLastStation(Station s) {
+    lastStation = s;
+    _prefs.setString('last_station', jsonEncode(s.toJson()));
+  }
+
+  /// Папка записей по умолчанию для десктопа (на Android выбирается отдельно).
+  String get defaultRecordDir {
+    final home =
+        Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
+    if (home.isEmpty) return '';
+    final sep = Platform.pathSeparator;
+    return '$home${sep}Music${sep}WaveRadio';
+  }
+
+  void _setBool(String key, bool value, void Function() assign) {
+    assign();
+    _prefs.setBool(key, value);
+    notifyListeners();
+  }
+}
