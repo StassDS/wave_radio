@@ -1,0 +1,17 @@
+{
+  "name": "Неон",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "colors": {
+    "background": "#0B0B1A",
+    "surface": "#16162B",
+    "primary": "#00F5D4",
+    "secondary": "#F15BB5",
+    "text": "#EDEDFF",
+    "textMuted": "#8888AA"
+  },
+  "gradient": ["#0B0B1A", "#1E0B35"],
+  "shape": { "radius": 24 },
+  "typography": { "fontScale": 1.0, "fontFamily": null },
+  "layout": { "stationView": "grid", "playerBar": "floating", "showArtwork": true }
+}

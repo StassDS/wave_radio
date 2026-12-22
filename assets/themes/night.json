@@ -1,0 +1,16 @@
+{
+  "name": "Ночная",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "colors": {
+    "background": "#0F1115",
+    "surface": "#181B22",
+    "primary": "#6C8CFF",
+    "secondary": "#8EE3C8",
+    "text": "#E8EAF0",
+    "textMuted": "#8A90A0"
+  },
+  "shape": { "radius": 16 },
+  "typography": { "fontScale": 1.0, "fontFamily": null },
+  "layout": { "stationView": "list", "playerBar": "docked", "showArtwork": true }
+}

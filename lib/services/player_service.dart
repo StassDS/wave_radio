@@ -1,0 +1,584 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../models/recording.dart';
+import '../models/station.dart';
+import '../models/track_entry.dart';
+import 'app_settings.dart';
+import 'cover_service.dart';
+import 'crash_log.dart';
+import 'recordings_store.dart';
+import 'stream_recorder.dart';
+
+/// Обёртка над media_kit (libmpv): воспроизведение потока и сохранённых
+/// записей, громкость, ICY-метаданные, обложки, история, таймер сна, запись
+/// эфира с нарезкой по трекам и автоматическое переподключение.
+class PlayerService extends ChangeNotifier {
+  PlayerService(this.settings, this._covers, this.recordings) {
+    volume = settings.volume;
+    _player.setVolume(volume);
+
+    _subs.addAll([
+      _player.stream.playing.listen(_onPlaying),
+      _player.stream.buffering.listen((v) {
+        buffering = v;
+        notifyListeners();
+      }),
+      _player.stream.volume.listen((v) {
+        volume = v;
+        notifyListeners();
+      }),
+      _player.stream.error.listen(_onError),
+      _player.stream.completed.listen((v) {
+        // у плейлистов (.m3u/.pls) «завершено» приходит при раскрытии списка,
+        // до начала звука — это не обрыв, переподключаться не нужно
+        if (v && !isLocal && _sessionPlayed) _maybeReconnect();
+      }),
+      // сообщения libmpv (предупреждения и ошибки) — в журнал
+      _player.stream.log.listen(
+        (l) => CrashLog.write('mpv[${l.prefix}] ${l.text.trim()}'),
+      ),
+      // положение и длительность нужны только для сохранённых записей;
+      // они в отдельных ValueNotifier, чтобы не перерисовывать всё приложение
+      _player.stream.position.listen((d) {
+        if (isLocal) position.value = d;
+      }),
+      _player.stream.duration.listen((d) {
+        if (isLocal && d > Duration.zero) duration.value = d;
+      }),
+    ]);
+
+    _prevCover = settings.coverArt;
+    settings.addListener(_onSettingsChanged);
+    _observeMetadata();
+  }
+
+  final AppSettings settings;
+  final CoverService _covers;
+  final RecordingsStore recordings;
+  final Player _player = Player(
+    configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn),
+  );
+  final List<StreamSubscription<dynamic>> _subs = [];
+
+  late final StreamRecorder recorder = StreamRecorder(
+    store: recordings,
+    settings: settings,
+    setRecordFile: _setRecordFile,
+    audioExt: _audioExt,
+    recordDir: recordDirectory,
+    onChanged: () {
+      _updateTicker();
+      notifyListeners();
+    },
+  );
+
+  // --- состояние, которое читает интерфейс ---
+  Station? current;
+  bool playing = false;
+  bool buffering = false;
+  bool reconnecting = false;
+  String? nowPlaying;
+
+  /// Ссылка (http) или путь к файлу обложки.
+  String? coverUrl;
+  String? error;
+  double volume = 100;
+  final List<TrackEntry> history = [];
+
+  // воспроизведение сохранённой записи
+  bool isLocal = false;
+  Recording? currentRecording;
+  final ValueNotifier<Duration> position = ValueNotifier(Duration.zero);
+  final ValueNotifier<Duration> duration = ValueNotifier(Duration.zero);
+
+  // таймер сна
+  DateTime? sleepEndsAt;
+
+  // запись эфира (состояние живёт в [recorder])
+  bool get recording => recorder.wanted;
+  DateTime? get recordStarted => recorder.startedAt;
+  String? get recordMessage => recorder.message;
+  int get recordedCount => recorder.savedCount;
+
+  bool get isActive => playing || buffering || reconnecting;
+
+  Duration get sleepRemaining {
+    final end = sleepEndsAt;
+    if (end == null) return Duration.zero;
+    final d = end.difference(DateTime.now());
+    return d.isNegative ? Duration.zero : d;
+  }
+
+  Duration get recordElapsed => recordStarted == null
+      ? Duration.zero
+      : DateTime.now().difference(recordStarted!);
+
+  String get statusText {
+    if (isLocal) {
+      if (error != null) return 'Ошибка воспроизведения';
+      if (buffering && !playing) return 'Загрузка…';
+      final from = currentRecording?.station ?? '';
+      return playing ? 'Запись · $from' : 'Пауза';
+    }
+    if (reconnecting) return 'Переподключение…';
+    if (error != null) return 'Ошибка воспроизведения';
+    if (nowPlaying != null && (playing || buffering)) return nowPlaying!;
+    if (buffering && !playing) return 'Подключение…';
+    if (playing) return 'В эфире';
+    return 'Остановлено';
+  }
+
+  // --- внутренние поля ---
+  bool _wantPlaying = false;
+  int _reconnectAttempt = 0;
+  Timer? _reconnectTimer;
+  Timer? _ticker;
+  int _coverToken = 0;
+  bool _prevCover = true;
+  bool _sessionPlayed = false;
+  int _openToken = 0;
+  Future<void> _openChain = Future<void>.value();
+  // что уже установлено в libmpv: по умолчанию мы его параметров не трогаем
+  BufferMode _appliedBuffer = BufferMode.normal;
+  bool _appliedNormalize = false;
+
+  static const _backoff = [2, 4, 8, 15, 30, 60];
+
+  // ------------------------------------------------------------------
+  // Воспроизведение радио
+  // ------------------------------------------------------------------
+
+  Future<void> play(Station station) async {
+    if (recording) await stopRecording();
+    isLocal = false;
+    currentRecording = null;
+    current = station;
+    nowPlaying = null;
+    coverUrl = null;
+    error = null;
+    reconnecting = false;
+    _sessionPlayed = false;
+    _wantPlaying = true;
+    _reconnectAttempt = 0;
+    _reconnectTimer?.cancel();
+    settings.saveLastStation(station);
+    await _open(station);
+  }
+
+  /// Открытия выполняются строго по очереди: libmpv нельзя просить открыть
+  /// второй поток, пока не завершилась загрузка первого. Если за время ожидания
+  /// запросили другую станцию, устаревший запрос пропускается.
+  Future<void> _open(Station s) {
+    final token = ++_openToken;
+    buffering = true;
+    error = null;
+    notifyListeners();
+    _openChain = _openChain.then((_) async {
+      if (token != _openToken) return;
+      try {
+        // запись идёт ДО открытия потока: если упадёт сам libmpv,
+        // в журнале останется станция, на которой это случилось
+        CrashLog.write('подключение: ${s.name} | ${s.url}');
+        await _applyAudioOptions();
+        if (token != _openToken) return;
+        await _player.open(
+          Media(s.url, httpHeaders: const {'User-Agent': 'WaveRadio/0.3'}),
+        );
+      } catch (e, st) {
+        CrashLog.error(e, st, where: 'open ${s.name}');
+        if (token != _openToken) return;
+        error = e.toString();
+        buffering = false;
+        notifyListeners();
+        _maybeReconnect();
+      }
+    });
+    return _openChain;
+  }
+
+  /// Радио: «пауза» = отключиться, «играть» = подключиться заново, чтобы не
+  /// слушать устаревший буфер. Сохранённая запись: настоящая пауза/продолжение.
+  Future<void> toggle() async {
+    final s = current;
+    if (s == null) return;
+
+    if (isLocal) {
+      final end = duration.value;
+      if (!playing &&
+          end > Duration.zero &&
+          position.value >= end - const Duration(milliseconds: 500)) {
+        await _player.seek(Duration.zero);
+      }
+      await _player.playOrPause();
+      return;
+    }
+
+    if (isActive) {
+      _openToken++;
+      _wantPlaying = false;
+      _reconnectTimer?.cancel();
+      reconnecting = false;
+      if (recording) await stopRecording();
+      await _player.pause();
+      buffering = false;
+      notifyListeners();
+    } else {
+      await play(s);
+    }
+  }
+
+  Future<void> stop() async {
+    _openToken++;
+    _wantPlaying = false;
+    _reconnectTimer?.cancel();
+    reconnecting = false;
+    if (recording) await stopRecording();
+    await _player.stop();
+    current = null;
+    currentRecording = null;
+    isLocal = false;
+    nowPlaying = null;
+    coverUrl = null;
+    error = null;
+    buffering = false;
+    position.value = Duration.zero;
+    duration.value = Duration.zero;
+    notifyListeners();
+  }
+
+  Future<void> setVolume(double v) {
+    final value = v.clamp(0.0, 100.0).toDouble();
+    settings.saveVolume(value);
+    return _player.setVolume(value);
+  }
+
+  /// Вызывается при запуске: если включено «продолжать с последней станции».
+  Future<void> resumeIfNeeded() async {
+    final s = settings.lastStation;
+    if (settings.resumeOnStart && s != null) await play(s);
+  }
+
+  void clearHistory() {
+    history.clear();
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------
+  // Сохранённые записи
+  // ------------------------------------------------------------------
+
+  Future<void> playRecording(Recording r) async {
+    if (recording) await stopRecording();
+    _openToken++; // отменяем ожидающие открытия потоков
+    _reconnectTimer?.cancel();
+    _wantPlaying = false;
+    reconnecting = false;
+    isLocal = true;
+    currentRecording = r;
+    current = Station(
+      id: 'rec:${r.id}',
+      name: r.displayTitle,
+      url: r.path,
+    );
+    nowPlaying = null;
+    coverUrl = r.cover;
+    error = null;
+    buffering = true;
+    position.value = Duration.zero;
+    duration.value = r.duration;
+    notifyListeners();
+    try {
+      CrashLog.write('воспроизведение записи: ${r.path}');
+      await _player.open(Media(r.path));
+    } catch (e, st) {
+      CrashLog.error(e, st, where: 'playRecording');
+      error = e.toString();
+      buffering = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> seek(Duration d) {
+    final end = duration.value;
+    var target = d < Duration.zero ? Duration.zero : d;
+    if (end > Duration.zero && target > end) target = end;
+    position.value = target;
+    return _player.seek(target);
+  }
+
+  Future<void> seekBy(Duration delta) => seek(position.value + delta);
+
+  // ------------------------------------------------------------------
+  // Автопереподключение
+  // ------------------------------------------------------------------
+
+  void _onPlaying(bool v) {
+    playing = v;
+    if (v) {
+      _sessionPlayed = true;
+      _reconnectAttempt = 0;
+      reconnecting = false;
+      _reconnectTimer?.cancel();
+      // поток вернулся после обрыва — продолжаем запись новым фрагментом
+      final s = current;
+      if (!isLocal && s != null && recorder.wanted && !recorder.hasSegment) {
+        recorder.resume(s, title: nowPlaying, entry: _entryFor(nowPlaying));
+      }
+    }
+    notifyListeners();
+  }
+
+  void _onError(String e) {
+    if (e.isEmpty) return;
+    error = e;
+    buffering = false;
+    notifyListeners();
+    if (isLocal) return;
+    if (recorder.wanted) recorder.suspend();
+    _maybeReconnect();
+  }
+
+  void _maybeReconnect() {
+    final s = current;
+    if (isLocal || !_wantPlaying || s == null || !settings.autoReconnect) return;
+    if (_reconnectTimer?.isActive ?? false) return;
+    if (_reconnectAttempt >= _backoff.length) {
+      reconnecting = false;
+      notifyListeners();
+      return;
+    }
+    if (recorder.wanted) recorder.suspend();
+    final delay = _backoff[_reconnectAttempt++];
+    reconnecting = true;
+    notifyListeners();
+    _reconnectTimer = Timer(Duration(seconds: delay), () {
+      reconnecting = false;
+      if (_wantPlaying && current?.id == s.id) _open(s);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Параметры звука
+  // ------------------------------------------------------------------
+
+  /// Меняет параметры libmpv только если настройка действительно изменилась.
+  /// При значениях по умолчанию (обычный буфер, без выравнивания) libmpv
+  /// не трогается вообще.
+  Future<void> _applyAudioOptions() async {
+    final p = _player.platform;
+    if (p is! NativePlayer) return;
+    try {
+      if (_appliedBuffer != settings.bufferMode) {
+        final secs = switch (settings.bufferMode) {
+          BufferMode.low => 3,
+          BufferMode.normal => 10,
+          BufferMode.high => 30,
+        };
+        await p.setProperty('cache-secs', '$secs');
+        await p.setProperty('demuxer-readahead-secs', '$secs');
+        _appliedBuffer = settings.bufferMode;
+      }
+      if (_appliedNormalize != settings.normalizeVolume) {
+        await p.setProperty(
+          'af',
+          settings.normalizeVolume ? 'loudnorm=I=-16:LRA=11:TP=-1.5' : '',
+        );
+        _appliedNormalize = settings.normalizeVolume;
+      }
+    } catch (e) {
+      CrashLog.write('параметры libmpv не применены: $e');
+    }
+  }
+
+  void _onSettingsChanged() {
+    if (_prevCover != settings.coverArt) {
+      _prevCover = settings.coverArt;
+      if (isLocal) return;
+      if (!settings.coverArt) {
+        coverUrl = null;
+        notifyListeners();
+      } else if (nowPlaying != null && history.isNotEmpty) {
+        _loadCover(nowPlaying!, history.first);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Метаданные и обложки
+  // ------------------------------------------------------------------
+
+  TrackEntry? _entryFor(String? title) {
+    if (title == null) return null;
+    for (final e in history) {
+      if (e.title == title) return e;
+    }
+    return null;
+  }
+
+  Future<void> _observeMetadata() async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    try {
+      await platform.observeProperty('metadata', (_) async {
+        if (isLocal) return;
+        try {
+          final title =
+              (await platform.getProperty('metadata/by-key/icy-title')).trim();
+          if (title.isEmpty || title == nowPlaying) return;
+          nowPlaying = title;
+          coverUrl = null;
+          final entry = TrackEntry(
+            title: title,
+            station: current?.name ?? '',
+            time: DateTime.now(),
+          );
+          history.insert(0, entry);
+          if (history.length > 50) history.removeLast();
+          notifyListeners();
+          _loadCover(title, entry);
+          recorder.onTitle(title, entry);
+        } catch (_) {
+          // у станции нет ICY-тегов — это нормально
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _loadCover(String title, TrackEntry entry) async {
+    if (!settings.coverArt) return;
+    final token = ++_coverToken;
+    final url = await _covers.find(title);
+    if (url == null) return;
+    entry.coverUrl = url;
+    if (token == _coverToken && nowPlaying == title && settings.coverArt) {
+      coverUrl = url;
+    }
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------
+  // Таймер сна
+  // ------------------------------------------------------------------
+
+  void setSleepTimer(Duration? d) {
+    sleepEndsAt = d == null ? null : DateTime.now().add(d);
+    _updateTicker();
+    notifyListeners();
+  }
+
+  void _updateTicker() {
+    final need = sleepEndsAt != null || recording;
+    if (need && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), _tick);
+    } else if (!need) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  void _tick(Timer _) {
+    final end = sleepEndsAt;
+    if (end != null && !DateTime.now().isBefore(end)) {
+      sleepEndsAt = null;
+      _updateTicker();
+      if (isActive) toggle();
+    }
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------
+  // Запись эфира: папка, управление, связь с libmpv
+  // ------------------------------------------------------------------
+
+  Future<Directory> recordDirectory() async {
+    var path = settings.recordDir.trim();
+    if (path.isEmpty) {
+      if (Platform.isAndroid) {
+        final base = await getExternalStorageDirectory() ??
+            await getApplicationDocumentsDirectory();
+        path = '${base.path}/records';
+      } else {
+        path = settings.defaultRecordDir;
+        if (path.isEmpty) {
+          path = '${(await getApplicationDocumentsDirectory()).path}/records';
+        }
+      }
+    }
+    final dir = Directory(path);
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<void> startRecording() async {
+    final s = current;
+    if (isLocal || s == null || !isActive) {
+      recorder.message = 'Сначала включите станцию';
+      notifyListeners();
+      return;
+    }
+    if (_player.platform is! NativePlayer) {
+      recorder.message = 'Запись недоступна на этой платформе';
+      notifyListeners();
+      return;
+    }
+    await recorder.start(s, title: nowPlaying, entry: _entryFor(nowPlaying));
+    _updateTicker();
+    notifyListeners();
+  }
+
+  Future<void> stopRecording() async {
+    await recorder.stop();
+    _updateTicker();
+    notifyListeners();
+  }
+
+  Future<void> _setRecordFile(String path) async {
+    final p = _player.platform;
+    if (p is! NativePlayer) {
+      throw UnsupportedError('запись недоступна на этой платформе');
+    }
+    await p.setProperty('stream-record', path);
+  }
+
+  /// Расширение файла определяет формат, в который mpv упакует пакеты, поэтому
+  /// берём его по реальному кодеку потока, а не по данным каталога.
+  Future<String?> _audioExt() async {
+    final p = _player.platform;
+    if (p is! NativePlayer) return null;
+    try {
+      final codec = (await p.getProperty('audio-codec-name')).trim().toLowerCase();
+      switch (codec) {
+        case 'mp3':
+          return 'mp3';
+        case 'aac':
+          return 'aac';
+        case 'opus':
+          return 'opus';
+        case 'vorbis':
+          return 'ogg';
+        case 'flac':
+          return 'flac';
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  void dispose() {
+    settings.removeListener(_onSettingsChanged);
+    _reconnectTimer?.cancel();
+    _ticker?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
+    position.dispose();
+    duration.dispose();
+    _player.dispose();
+    super.dispose();
+  }
+}

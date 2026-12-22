@@ -1,0 +1,48 @@
+name: wave_radio
+description: Радио-плеер с настраиваемыми темами (Linux, Windows, Android).
+publish_to: "none"
+version: 0.3.0+3
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  media_kit: ^1.1.11
+  media_kit_libs_audio: ^1.0.5
+  audio_service: ^0.18.15
+  audio_service_mpris: ^0.2.0   # Linux: MPRIS
+  audio_service_win: ^0.1.0     # Windows: системные медиа-элементы
+  permission_handler: ^11.3.1
+  http: ^1.2.2
+  package_info_plus: ^8.0.0
+  url_launcher: ^6.3.0
+  provider: ^6.1.2
+  shared_preferences: ^2.3.2
+  path_provider: ^2.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/themes/
+
+# Иконки Android и Windows генерируются командой:
+#   dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#4F6BED"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  windows:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    icon_size: 256

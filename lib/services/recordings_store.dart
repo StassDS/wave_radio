@@ -1,0 +1,83 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../models/recording.dart';
+import 'crash_log.dart';
+
+/// Список сохранённых записей (recordings.json в папке данных приложения).
+/// Записи, чьи файлы пропали с диска, при загрузке отбрасываются.
+class RecordingsStore extends ChangeNotifier {
+  final List<Recording> _items = [];
+  File? _file;
+  String? _coverDirPath;
+
+  List<Recording> get items => List.unmodifiable(_items);
+
+  /// Папка для скачанных обложек.
+  String? get coverDirPath => _coverDirPath;
+
+  Future<void> load() async {
+    try {
+      final base = await getApplicationSupportDirectory();
+      final sep = Platform.pathSeparator;
+      _file = File('${base.path}${sep}recordings.json');
+      final covers = Directory('${base.path}${sep}rec_covers');
+      if (!await covers.exists()) await covers.create(recursive: true);
+      _coverDirPath = covers.path;
+
+      if (await _file!.exists()) {
+        final data = jsonDecode(await _file!.readAsString());
+        if (data is List) {
+          for (final e in data) {
+            if (e is! Map) continue;
+            final r = Recording.fromJson(Map<String, dynamic>.from(e));
+            if (r.path.isNotEmpty && await File(r.path).exists()) _items.add(r);
+          }
+        }
+      }
+      _items.sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+    } catch (e, st) {
+      CrashLog.error(e, st, where: 'RecordingsStore.load');
+    }
+    notifyListeners();
+  }
+
+  Future<void> add(Recording r) async {
+    _items.insert(0, r);
+    await _save();
+    notifyListeners();
+  }
+
+  /// Удаляет запись из списка и файл (и обложку) с диска.
+  Future<void> remove(Recording r) async {
+    _items.removeWhere((e) => e.id == r.id);
+    notifyListeners();
+    for (final p in [r.path, r.coverPath]) {
+      if (p == null || p.isEmpty) continue;
+      try {
+        final f = File(p);
+        if (await f.exists()) await f.delete();
+      } catch (e) {
+        CrashLog.write('не удалось удалить $p: $e');
+      }
+    }
+    await _save();
+  }
+
+  Future<void> _save() async {
+    final f = _file;
+    if (f == null) return;
+    try {
+      await f.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(
+          _items.map((r) => r.toJson()).toList(),
+        ),
+      );
+    } catch (e, st) {
+      CrashLog.error(e, st, where: 'RecordingsStore.save');
+    }
+  }
+}

@@ -1,0 +1,467 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show VoidCallback;
+
+import 'package:http/http.dart' as http;
+
+import '../models/recording.dart';
+import '../models/station.dart';
+import '../models/track_entry.dart';
+import 'app_settings.dart';
+import 'crash_log.dart';
+import 'id3_tagger.dart';
+import 'recordings_store.dart';
+
+/// Текущий фрагмент записи.
+class _Segment {
+  _Segment({
+    required this.path,
+    required this.ext,
+    required this.station,
+    required this.startedAt,
+    required this.atBoundary,
+    this.title,
+    this.entry,
+  });
+
+  final String path;
+  final String ext;
+  final Station station;
+  final DateTime startedAt;
+
+  /// Начат ли фрагмент ровно на смене трека (а не «посреди» трека).
+  final bool atBoundary;
+
+  /// Название трека («Исполнитель - Трек»), null — пока неизвестно.
+  String? title;
+  TrackEntry? entry;
+}
+
+/// Запись эфира с нарезкой по трекам.
+///
+/// Поток пишет сам libmpv (`stream-record`). Когда станция присылает новое
+/// название трека, мы переключаем запись на новый файл, а прежний сохраняем:
+///  * «полный» — начался и закончился на границах треков;
+///  * «неполный» — запись включили/выключили посреди трека или поток оборвался;
+///  * «без разделения» — станция не передаёт названий, записан весь поток.
+///
+/// Точность границы — доли секунды: название приходит чуть позже первых пакетов
+/// нового трека, поэтому в конец предыдущего файла может попасть начало следующего.
+class StreamRecorder {
+  StreamRecorder({
+    required this.store,
+    required this.settings,
+    required this.setRecordFile,
+    required this.audioExt,
+    required this.recordDir,
+    required this.onChanged,
+  });
+
+  final RecordingsStore store;
+  final AppSettings settings;
+
+  /// Включить запись в файл (пустая строка — остановить).
+  final Future<void> Function(String path) setRecordFile;
+
+  /// Расширение по реальному кодеку потока (mp3/aac/…), null — неизвестно.
+  final Future<String?> Function() audioExt;
+  final Future<Directory> Function() recordDir;
+  final VoidCallback onChanged;
+
+  /// Фрагменты короче этого не сохраняются (мусор на стыках).
+  static const minSeconds = 10;
+
+  /// Первое название, пришедшее в первые секунды, относится к текущему треку,
+  /// а не является границей.
+  static const _initialTitleWindow = Duration(seconds: 6);
+
+  bool wanted = false;
+  DateTime? startedAt;
+  int savedCount = 0;
+  String? message;
+
+  _Segment? _seg;
+  Future<void> _chain = Future<void>.value();
+
+  bool get hasSegment => _seg != null;
+
+  Future<void> _enqueue(Future<void> Function() job) {
+    _chain = _chain.then((_) async {
+      try {
+        await job();
+      } catch (e, st) {
+        CrashLog.error(e, st, where: 'recorder');
+      }
+    });
+    return _chain;
+  }
+
+  // ------------------------------------------------------------------
+  // Управление
+  // ------------------------------------------------------------------
+
+  Future<void> start(Station s, {String? title, TrackEntry? entry}) =>
+      _enqueue(() async {
+        if (wanted) return;
+        wanted = true;
+        startedAt = DateTime.now();
+        savedCount = 0;
+        message = 'Идёт запись…';
+        try {
+          await _begin(s, atBoundary: false, title: title, entry: entry);
+        } catch (e) {
+          wanted = false;
+          startedAt = null;
+          _seg = null;
+          message = 'Не удалось начать запись: $e';
+        }
+        onChanged();
+      });
+
+  /// Пользователь остановил запись.
+  Future<void> stop() => _enqueue(() async {
+        wanted = false;
+        final seg = _seg;
+        _seg = null;
+        if (seg != null) {
+          final ended = DateTime.now();
+          await _clear();
+          _finalize(seg, endedAt: ended, endedAtBoundary: false);
+        }
+        startedAt = null;
+        onChanged();
+      });
+
+  /// Поток оборвался: сохраняем фрагмент как неполный, но запись «хотим» дальше.
+  Future<void> suspend() => _enqueue(() async {
+        final seg = _seg;
+        if (!wanted || seg == null) return;
+        _seg = null;
+        final ended = DateTime.now();
+        await _clear();
+        _finalize(seg, endedAt: ended, endedAtBoundary: false);
+        message = 'Поток прервался, жду переподключения…';
+        onChanged();
+      });
+
+  /// Поток снова пошёл: продолжаем запись новым фрагментом.
+  Future<void> resume(Station s, {String? title, TrackEntry? entry}) =>
+      _enqueue(() async {
+        if (!wanted || _seg != null) return;
+        try {
+          await _begin(s, atBoundary: false, title: title, entry: entry);
+          message = 'Идёт запись…';
+        } catch (e) {
+          message = 'Не удалось продолжить запись: $e';
+        }
+        onChanged();
+      });
+
+  /// Станция прислала название трека.
+  void onTitle(String title, TrackEntry entry) {
+    if (!wanted) return;
+    _enqueue(() async {
+      final seg = _seg;
+      if (seg == null) return;
+
+      final sinceStart = DateTime.now().difference(seg.startedAt);
+      if (seg.title == null && sinceStart < _initialTitleWindow) {
+        // название того трека, который уже играет в момент включения записи
+        seg.title = title;
+        seg.entry = entry;
+        return;
+      }
+      if (seg.title != null && _norm(seg.title!) == _norm(title)) return;
+
+      // граница трека: новый файл открывается сразу, старый сохраняем
+      final ended = DateTime.now();
+      try {
+        await _begin(seg.station, atBoundary: true, title: title, entry: entry);
+      } catch (e) {
+        message = 'Не удалось начать запись нового трека: $e';
+        onChanged();
+        return;
+      }
+      _finalize(seg, endedAt: ended, endedAtBoundary: true);
+      onChanged();
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Фрагменты
+  // ------------------------------------------------------------------
+
+  Future<void> _begin(
+    Station s, {
+    required bool atBoundary,
+    String? title,
+    TrackEntry? entry,
+  }) async {
+    final ext = await audioExt() ?? _extFromStation(s);
+    final dir = await recordDir();
+    // временное скрытое имя; настоящее появится при сохранении, когда будет
+    // известно, полный фрагмент или нет
+    final path = '${dir.path}${Platform.pathSeparator}'
+        '.wave-rec-${DateTime.now().microsecondsSinceEpoch}.$ext';
+    await setRecordFile(path);
+    _seg = _Segment(
+      path: path,
+      ext: ext,
+      station: s,
+      startedAt: DateTime.now(),
+      atBoundary: atBoundary,
+      title: title,
+      entry: entry,
+    );
+  }
+
+  Future<void> _clear() async {
+    try {
+      await setRecordFile('');
+    } catch (_) {}
+  }
+
+  void _finalize(
+    _Segment seg, {
+    required DateTime endedAt,
+    required bool endedAtBoundary,
+  }) {
+    unawaited(_finalizeAsync(seg, endedAt, endedAtBoundary));
+  }
+
+  Future<void> _finalizeAsync(
+    _Segment seg,
+    DateTime endedAt,
+    bool endedAtBoundary,
+  ) async {
+    try {
+      // libmpv закрывает файл в своём потоке — даём ему время
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+
+      final file = File(seg.path);
+      if (!await file.exists()) {
+        message = 'Запись не создалась: этот формат потока не поддерживает запись';
+        onChanged();
+        return;
+      }
+      final size = await file.length();
+      final seconds = endedAt.difference(seg.startedAt).inSeconds;
+
+      final RecStatus status;
+      if (seg.title == null) {
+        status = RecStatus.unsplit;
+      } else if (seg.atBoundary && endedAtBoundary) {
+        status = RecStatus.full;
+      } else {
+        status = RecStatus.partial;
+      }
+
+      final tooShort = seconds < minSeconds || size < 4096;
+      final skipPartial =
+          status == RecStatus.partial && !settings.saveIncomplete;
+      if (tooShort || skipPartial) {
+        await _tryDelete(file);
+        return;
+      }
+
+      final parsed = _parseTitle(seg.title);
+      final stationName = seg.station.name;
+      final suffix = switch (status) {
+        RecStatus.full => '',
+        RecStatus.partial => ' [неполный]',
+        RecStatus.unsplit => ' [без разделения]',
+      };
+      final base = _clip(
+        seg.title != null
+            ? _safe(seg.title!)
+            : '${_safe(stationName)} - ${_stamp(seg.startedAt)}',
+        120,
+      );
+
+      final id = DateTime.now().microsecondsSinceEpoch.toString();
+
+      // обложка: скачиваем копию (для списка записей и для тега)
+      final coverUrl = settings.coverArt ? seg.entry?.coverUrl : null;
+      Uint8List? coverBytes;
+      String? coverPath;
+      if (coverUrl != null && store.coverDirPath != null) {
+        coverBytes = await _download(coverUrl);
+        if (coverBytes != null) {
+          final png = coverBytes.length > 4 &&
+              coverBytes[0] == 0x89 &&
+              coverBytes[1] == 0x50;
+          coverPath = '${store.coverDirPath}${Platform.pathSeparator}'
+              '$id.${png ? 'png' : 'jpg'}';
+          try {
+            await File(coverPath).writeAsBytes(coverBytes);
+          } catch (_) {
+            coverPath = null;
+          }
+        }
+      }
+
+      // ID3-тег с указанием, откуда записан трек (mp3 и aac)
+      if (seg.ext == 'mp3' || seg.ext == 'aac') {
+        try {
+          await Id3Tagger.write(
+            file,
+            Id3Info(
+              title: parsed.title.isEmpty ? null : parsed.title,
+              artist: parsed.artist.isEmpty ? null : parsed.artist,
+              album: stationName,
+              year: seg.startedAt.year.toString(),
+              comment: 'Записано с радиостанции «$stationName» '
+                  '(${seg.station.url}). Статус: ${_statusText(status)}.',
+              extra: {
+                'SOURCE_STATION': stationName,
+                'SOURCE_URL': seg.station.url,
+                'RECORDING_STATUS': status.name,
+                'RECORDED_AT': seg.startedAt.toIso8601String(),
+              },
+              cover: coverBytes,
+            ),
+          );
+        } catch (e, st) {
+          CrashLog.error(e, st, where: 'ID3');
+        }
+      }
+
+      final finalPath =
+          await _uniquePath(file.parent.path, '$base$suffix', seg.ext);
+      await _rename(file, finalPath);
+
+      final finalSize = await File(finalPath).length();
+      await store.add(
+        Recording(
+          id: id,
+          path: finalPath,
+          title: parsed.title,
+          artist: parsed.artist,
+          station: stationName,
+          stationUrl: seg.station.url,
+          stationId: seg.station.id,
+          stationFavicon: seg.station.favicon,
+          recordedAt: seg.startedAt,
+          durationMs: endedAt.difference(seg.startedAt).inMilliseconds,
+          sizeBytes: finalSize,
+          status: status,
+          coverPath: coverPath,
+          coverUrl: coverUrl,
+        ),
+      );
+      savedCount++;
+      message = 'Сохранено: ${seg.title ?? stationName} (${_statusText(status)})';
+      onChanged();
+    } catch (e, st) {
+      CrashLog.error(e, st, where: 'finalize');
+      message = 'Не удалось сохранить фрагмент: $e';
+      onChanged();
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Вспомогательное
+  // ------------------------------------------------------------------
+
+  static String _statusText(RecStatus s) => switch (s) {
+        RecStatus.full => 'полный',
+        RecStatus.partial => 'неполный',
+        RecStatus.unsplit => 'без разделения',
+      };
+
+  static ({String artist, String title}) _parseTitle(String? full) {
+    if (full == null) return (artist: '', title: '');
+    final i = full.indexOf(' - ');
+    if (i > 0) {
+      return (
+        artist: full.substring(0, i).trim(),
+        title: full.substring(i + 3).trim(),
+      );
+    }
+    return (artist: '', title: full.trim());
+  }
+
+  static String _norm(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  static String _safe(String name) {
+    var s = name.replaceAll(RegExp(r'[\\/:*?"<>|\u0000-\u001f]'), '_').trim();
+    s = s.replaceFirst(RegExp(r'^\.+'), '');
+    return s.isEmpty ? 'radio' : s;
+  }
+
+  static String _clip(String s, int max) =>
+      s.runes.length <= max ? s : String.fromCharCodes(s.runes.take(max));
+
+  static String _stamp(DateTime t) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} '
+        '${two(t.hour)}-${two(t.minute)}-${two(t.second)}';
+  }
+
+  static String _extFromStation(Station s) {
+    switch (s.codec.toLowerCase()) {
+      case 'aac':
+      case 'aac+':
+        return 'aac';
+      case 'ogg':
+      case 'vorbis':
+        return 'ogg';
+      case 'opus':
+        return 'opus';
+      case 'flac':
+        return 'flac';
+      case 'mp3':
+        return 'mp3';
+    }
+    final m = RegExp(r'\.(mp3|aac|ogg|opus|flac)(\?|$)', caseSensitive: false)
+        .firstMatch(s.url);
+    return m == null ? 'mp3' : m.group(1)!.toLowerCase();
+  }
+
+  static Future<String> _uniquePath(String dir, String base, String ext) async {
+    final sep = Platform.pathSeparator;
+    var path = '$dir$sep$base.$ext';
+    var n = 2;
+    while (await File(path).exists()) {
+      path = '$dir$sep$base ($n).$ext';
+      n++;
+    }
+    return path;
+  }
+
+  /// На Windows файл может быть ещё занят mpv — несколько попыток.
+  static Future<void> _rename(File file, String to) async {
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        await file.rename(to);
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    await file.copy(to);
+    await _tryDelete(file);
+  }
+
+  static Future<void> _tryDelete(File f) async {
+    try {
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
+  static Future<Uint8List?> _download(String url) async {
+    try {
+      final res = await http
+          .get(Uri.parse(url), headers: const {'User-Agent': 'WaveRadio/0.3'})
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      final bytes = res.bodyBytes;
+      if (bytes.isEmpty || bytes.length > 3 * 1024 * 1024) return null;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+}
