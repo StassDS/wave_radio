@@ -12,7 +12,24 @@ env:
   PYTHONIOENCODING: utf-8
 
 jobs:
+  # При выпуске тега версия в pubspec.yaml должна совпадать с тегом, иначе
+  # собранное приложение будет бесконечно предлагать обновиться.
+  check-version:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Тег и версия
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver="$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([0-9.]+).*/\1/')"
+          if [ "$tag" != "$ver" ]; then
+            echo "Тег v$tag не совпадает с версией в pubspec.yaml ($ver)"; exit 1
+          fi
+
   linux:
+    needs: [check-version]
+    if: ${{ !cancelled() && (needs.check-version.result == 'success' || needs.check-version.result == 'skipped') }}
     # libmpv.so.2 есть только в Ubuntu 24.04+ (в 22.04 — libmpv.so.1)
     runs-on: ubuntu-24.04
     steps:
@@ -38,6 +55,8 @@ jobs:
           path: dist/*.AppImage
 
   android:
+    needs: [check-version]
+    if: ${{ !cancelled() && (needs.check-version.result == 'success' || needs.check-version.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +78,8 @@ jobs:
           path: dist/*.apk
 
   windows:
+    needs: [check-version]
+    if: ${{ !cancelled() && (needs.check-version.result == 'success' || needs.check-version.result == 'skipped') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

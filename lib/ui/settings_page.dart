@@ -7,6 +7,7 @@ import '../services/app_settings.dart';
 import '../services/crash_log.dart';
 import '../services/player_service.dart';
 import '../theme/theme_manager.dart';
+import '../services/update_service.dart';
 import '../widgets/update_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -208,12 +209,14 @@ class SettingsPage extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             leading: const Icon(Icons.info_outline),
-            title: const Text('Волна 0.3.0'),
+            title: FutureBuilder<String>(
+              future: UpdateService.currentVersion(),
+              builder: (_, snap) => Text('Волна ${snap.data ?? ''}'.trim()),
+            ),
             subtitle: const Text('Станции: radio-browser.info · Обложки: iTunes, Deezer'),
             onTap: () => showAboutDialog(
               context: context,
               applicationName: 'Волна',
-              applicationVersion: '0.3.0',
               children: const [
                 Text(
                   'Каталог станций предоставлен проектом Radio Browser '

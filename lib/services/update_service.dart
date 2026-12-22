@@ -11,7 +11,7 @@ import 'crash_log.dart';
 /// Откуда брать обновления. Исходники могут жить в ЗАКРЫТОМ репозитории, а
 /// собранные файлы workflow выкладывает в отдельный ОТКРЫТЫЙ репозиторий
 /// только с релизами (см. docs/UPDATES.md). Приложение не хранит токенов.
-const kUpdateRepo = 'git@github.com:StassDS/wave_radio.git';
+const kUpdateRepo = 'StassDS/wave_radio';
 
 class UpdateInfo {
   UpdateInfo({
@@ -156,7 +156,17 @@ class UpdateService {
       await file.delete();
       await Process.run('chmod', ['755', staged.path]);
       await staged.rename(target); // запущенный AppImage можно заменить переименованием
-      await Process.start(target, const [], mode: ProcessStartMode.detached);
+      CrashLog.write('update: заменён $target, перезапуск');
+      // Запускаем уже после выхода этого процесса (sleep) и с окружением без
+      // путей старого AppImage: иначе новый образ наследует LD_LIBRARY_PATH,
+      // APPDIR и т. п. от старого, который к тому моменту уже размонтирован.
+      await Process.start(
+        '/bin/sh',
+        ['-c', 'sleep 1; exec "\$0"', target],
+        environment: _cleanEnv(),
+        includeParentEnvironment: false,
+        mode: ProcessStartMode.detached,
+      );
       exit(0);
     }
 
@@ -181,6 +191,26 @@ class UpdateService {
     }
 
     throw 'Автоматическое обновление не поддерживается';
+  }
+
+  /// Окружение без следов текущего AppImage (APPDIR и пути внутри него).
+  static Map<String, String> _cleanEnv() {
+    final env = Map<String, String>.from(Platform.environment);
+    final appDir = env['APPDIR'] ?? '';
+    for (final k in ['APPDIR', 'APPIMAGE', 'ARGV0', 'OWD', 'APPIMAGE_EXTRACT_AND_RUN']) {
+      env.remove(k);
+    }
+    if (appDir.isNotEmpty) {
+      for (final k in env.keys.toList()) {
+        final parts = env[k]!.split(':').where((p) => !p.startsWith(appDir)).toList();
+        if (parts.isEmpty) {
+          env.remove(k);
+        } else {
+          env[k] = parts.join(':');
+        }
+      }
+    }
+    return env;
   }
 
   static Future<void> _download(
