@@ -77,15 +77,15 @@ jobs:
           name: windows-portable
           path: dist/*.zip
 
-  # Релиз выкладывается в ОТДЕЛЬНЫЙ ОТКРЫТЫЙ репозиторий, чтобы приложение
-  # могло скачивать файлы без токена. Исходники остаются в закрытом.
-  # Нужен секрет RELEASES_TOKEN (см. docs/UPDATES.md) и переменная RELEASES_REPO
-  # (Settings -> Secrets and variables -> Actions -> Variables), например
-  # "ваш_логин/wave-radio-releases".
+  # Релиз создаётся в этом же (открытом) репозитории встроенным токеном
+  # GITHUB_TOKEN. Нужно: Settings -> Actions -> General -> Workflow permissions
+  # -> Read and write permissions.
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [linux, android, windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -93,11 +93,6 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          repository: ${{ vars.RELEASES_REPO }}
-          token: ${{ secrets.RELEASES_TOKEN }}
-          tag_name: ${{ github.ref_name }}
           name: Волна ${{ github.ref_name }}
-          generate_release_notes: false
-          body: |
-            Волна ${{ github.ref_name }}
+          generate_release_notes: true
           files: artifacts/*

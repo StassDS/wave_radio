@@ -42,7 +42,16 @@ class UpdateService {
   static String repo = '';
   static String token = '';
 
-  static String get _repo => repo.trim().isEmpty ? kUpdateRepo : repo.trim();
+  /// Принимает "владелец/репозиторий", а также ссылки вида
+  /// git@github.com:владелец/репо.git и https://github.com/владелец/репо.
+  static String get _repo {
+    var r = repo.trim().isEmpty ? kUpdateRepo : repo.trim();
+    r = r
+        .replaceFirst(RegExp(r'^(git@github\.com:|https?://(www\.)?github\.com/)'), '')
+        .replaceFirst(RegExp(r'\.git$'), '')
+        .replaceAll(RegExp(r'/+$'), '');
+    return r;
+  }
 
   static Map<String, String> get _auth =>
       token.trim().isEmpty ? const {} : {'Authorization': 'Bearer ${token.trim()}'};
