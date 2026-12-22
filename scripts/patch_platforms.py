@@ -325,6 +325,29 @@ def media_kit_root():
     return None
 
 
+def patch_windows() -> None:
+    """audio_service_win использует /await; новые Visual Studio (STL1011)
+    считают это ошибкой, пока не задан макрос подавления."""
+    cm = ROOT / "windows/CMakeLists.txt"
+    if not cm.exists():
+        return
+    text = read(cm)
+    if "_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS" in text:
+        return
+    new, n = re.subn(
+        r"(project\([^)]*\)\n)",
+        r"\1\n# audio_service_win: /await (см. scripts/patch_platforms.py)\n"
+        r"add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)\n",
+        text,
+        count=1,
+    )
+    if n:
+        write(cm, new)
+        print("Windows: CMakeLists.txt обновлён")
+    else:
+        print("Windows: не нашёл project() в CMakeLists.txt")
+
+
 def patch_media_kit() -> None:
     root = media_kit_root()
     if root is None:
@@ -352,4 +375,5 @@ def patch_media_kit() -> None:
 if __name__ == "__main__":
     patch_android()
     patch_linux()
+    patch_windows()
     patch_media_kit()
