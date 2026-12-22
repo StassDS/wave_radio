@@ -12,8 +12,16 @@ Linux:   цвет заголовка окна из Dart (канал wave_radio/w
 """
 import json
 import re
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+
+# На Windows консоль может быть в cp1252: печатаем русский текст как UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -234,7 +242,7 @@ def patch_linux_cmake() -> None:
 
 
 def patch_linux() -> None:
-    patch_linux_cmake()
+    # patch_linux_cmake() отключён: ломал сборку у пользователя
     src = ROOT / "linux/runner/my_application.cc"
     if not src.exists():
         return

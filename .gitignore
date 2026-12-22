@@ -5,3 +5,12 @@ dist/
 .packages
 *.iml
 .idea/
+
+# создаются командой ./setup.sh
+/android/
+/linux/
+/windows/
+/test/
+pubspec.lock
+*.log
+build.log
