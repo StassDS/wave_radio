@@ -11,7 +11,7 @@ import 'crash_log.dart';
 /// Откуда брать обновления. Исходники могут жить в ЗАКРЫТОМ репозитории, а
 /// собранные файлы workflow выкладывает в отдельный ОТКРЫТЫЙ репозиторий
 /// только с релизами (см. docs/UPDATES.md). Приложение не хранит токенов.
-const kUpdateRepo = 'ВАШ_ЛОГИН/wave-radio-releases';
+const kUpdateRepo = 'git@github.com:StassDS/wave_radio.git';
 
 class UpdateInfo {
   UpdateInfo({
