@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
+import '../services/player_service.dart';
 import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/add_station_dialog.dart';
@@ -9,13 +10,14 @@ import '../widgets/mini_player.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/now_playing_panel.dart';
 import 'catalog_page.dart';
+import 'devices_page.dart';
 import 'library_page.dart';
 import 'recordings_page.dart';
 import 'settings_page.dart';
 import 'theme_editor_page.dart';
 import 'themes_page.dart';
 
-enum AppView { library, discover, recordings, themes, themeEditor, settings }
+enum AppView { library, discover, recordings, devices, themes, themeEditor, settings }
 
 /// Каркас приложения.
 /// Широкий экран (Linux, планшет): список слева + панель «Сейчас играет» справа.
@@ -48,6 +50,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_view == AppView.themeEditor && v != AppView.themeEditor) {
       context.read<ThemeManager>().setPreview(null);
     }
+    if (v == AppView.devices) context.read<PlayerService>().cast.scan();
     setState(() => _view = v);
   }
 
@@ -62,7 +65,9 @@ class _HomeShellState extends State<HomeShell> {
 
   AppView _backTarget() {
     if (_view == AppView.themeEditor) return AppView.themes;
-    if (_view == AppView.themes && _cameFromSettings) return AppView.settings;
+    if ((_view == AppView.themes || _view == AppView.devices) && _cameFromSettings) {
+      return AppView.settings;
+    }
     return AppView.library;
   }
 
@@ -72,6 +77,7 @@ class _HomeShellState extends State<HomeShell> {
       AppView.library => 'Волна',
       AppView.discover => 'Каталог',
       AppView.recordings => 'Записи',
+      AppView.devices => 'Устройства',
       AppView.themes => 'Темы',
       AppView.themeEditor => 'Редактор темы',
       AppView.settings => 'Настройки',
@@ -101,6 +107,9 @@ class _HomeShellState extends State<HomeShell> {
                   _go(AppView.discover);
                 case 'recordings':
                   _go(AppView.recordings);
+                case 'devices':
+                  _cameFromSettings = false;
+                  _go(AppView.devices);
                 case 'custom':
                   showAddStationDialog(context);
                 case 'themes':
@@ -113,6 +122,7 @@ class _HomeShellState extends State<HomeShell> {
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'discover', child: Text('Каталог станций')),
               PopupMenuItem(value: 'recordings', child: Text('Записи')),
+              PopupMenuItem(value: 'devices', child: Text('Устройства')),
               PopupMenuItem(value: 'custom', child: Text('Своя станция')),
               PopupMenuItem(value: 'themes', child: Text('Темы')),
               PopupMenuItem(value: 'settings', child: Text('Настройки')),
@@ -134,6 +144,7 @@ class _HomeShellState extends State<HomeShell> {
           LibraryPage(onDiscover: () => _go(AppView.discover)),
           const CatalogPage(),
           const RecordingsPage(),
+          const DevicesPage(),
           ThemesPage(onEdit: _openEditor),
           _editSource == null
               ? const SizedBox.shrink()
@@ -146,6 +157,10 @@ class _HomeShellState extends State<HomeShell> {
                     )
                   : const SizedBox.shrink(),
           SettingsPage(
+            onOpenDevices: () {
+              _cameFromSettings = true;
+              _go(AppView.devices);
+            },
             onOpenThemes: () {
               _cameFromSettings = true;
               _go(AppView.themes);

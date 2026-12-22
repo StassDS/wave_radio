@@ -7,6 +7,7 @@ import '../services/favorites_store.dart';
 import '../services/player_service.dart';
 import '../theme/theme_manager.dart';
 import 'now_playing_art.dart';
+import 'output_picker.dart';
 import 'recording_info.dart';
 import 'station_info.dart';
 import 'station_logo.dart';
@@ -202,6 +203,7 @@ class NowPlayingPanel extends StatelessWidget {
                 : (busy ? player.startRecording : null),
           ),
           _sleepChip(player, sleeping, scheme),
+          const OutputChip(),
         ],
       ),
       if (player.recording)

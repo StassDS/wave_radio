@@ -9,6 +9,8 @@ import '../models/recording.dart';
 import '../models/station.dart';
 import '../models/track_entry.dart';
 import 'app_settings.dart';
+import 'cast/cast_controller.dart';
+import 'cast/cast_discovery.dart';
 import 'cover_service.dart';
 import 'crash_log.dart';
 import 'recordings_store.dart';
@@ -25,10 +27,12 @@ class PlayerService extends ChangeNotifier {
     _subs.addAll([
       _player.stream.playing.listen(_onPlaying),
       _player.stream.buffering.listen((v) {
+        if (cast.connected) return;
         buffering = v;
         notifyListeners();
       }),
       _player.stream.volume.listen((v) {
+        if (cast.connected) return;
         volume = v;
         notifyListeners();
       }),
@@ -54,12 +58,16 @@ class PlayerService extends ChangeNotifier {
 
     _prevCover = settings.coverArt;
     settings.addListener(_onSettingsChanged);
+    cast.addListener(_onCast);
     _observeMetadata();
   }
 
   final AppSettings settings;
   final CoverService _covers;
   final RecordingsStore recordings;
+
+  /// Вывод звука на Chromecast / колонки Google Cast.
+  final CastController cast = CastController();
   final Player _player = Player(
     configuration: const PlayerConfiguration(logLevel: MPVLogLevel.warn),
   );
@@ -125,6 +133,13 @@ class PlayerService extends ChangeNotifier {
       final from = currentRecording?.station ?? '';
       return playing ? 'Запись · $from' : 'Пауза';
     }
+    if (cast.connected) {
+      final n = cast.device?.name ?? 'Chromecast';
+      if (error != null) return 'Ошибка на «$n»';
+      if (buffering && !playing) return 'Подключение к «$n»…';
+      if (playing) return nowPlaying ?? 'Играет на «$n»';
+      return 'Остановлено · «$n»';
+    }
     if (reconnecting) return 'Переподключение…';
     if (error != null) return 'Ошибка воспроизведения';
     if (nowPlaying != null && (playing || buffering)) return nowPlaying!;
@@ -167,6 +182,10 @@ class PlayerService extends ChangeNotifier {
     _reconnectAttempt = 0;
     _reconnectTimer?.cancel();
     settings.saveLastStation(station);
+    if (cast.connected) {
+      await _castPlay(station);
+      return;
+    }
     await _open(station);
   }
 
@@ -207,6 +226,19 @@ class PlayerService extends ChangeNotifier {
     final s = current;
     if (s == null) return;
 
+    if (cast.connected && !isLocal) {
+      if (isActive) {
+        _wantPlaying = false;
+        cast.stopMedia();
+        playing = false;
+        buffering = false;
+        notifyListeners();
+      } else {
+        await _castPlay(s);
+      }
+      return;
+    }
+
     if (isLocal) {
       final end = duration.value;
       if (!playing &&
@@ -238,6 +270,7 @@ class PlayerService extends ChangeNotifier {
     _reconnectTimer?.cancel();
     reconnecting = false;
     if (recording) await stopRecording();
+    if (cast.connected) cast.stopMedia();
     await _player.stop();
     current = null;
     currentRecording = null;
@@ -254,6 +287,12 @@ class PlayerService extends ChangeNotifier {
   Future<void> setVolume(double v) {
     final value = v.clamp(0.0, 100.0).toDouble();
     settings.saveVolume(value);
+    if (cast.connected) {
+      cast.setVolume(value / 100);
+      volume = value;
+      notifyListeners();
+      return Future<void>.value();
+    }
     return _player.setVolume(value);
   }
 
@@ -274,6 +313,7 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> playRecording(Recording r) async {
     if (recording) await stopRecording();
+    if (cast.connected) await stopCasting(resumeLocal: false);
     _openToken++; // отменяем ожидающие открытия потоков
     _reconnectTimer?.cancel();
     _wantPlaying = false;
@@ -314,10 +354,109 @@ class PlayerService extends ChangeNotifier {
   Future<void> seekBy(Duration delta) => seek(position.value + delta);
 
   // ------------------------------------------------------------------
+  // Chromecast
+  // ------------------------------------------------------------------
+
+  String? get castDeviceName => cast.connected ? cast.device?.name : null;
+  bool get isCasting => cast.connected;
+  bool _castWas = false;
+
+  /// Перенести звук на Chromecast. Если играет станция, она продолжится там.
+  Future<void> castTo(CastDevice d) async {
+    final s = current;
+    final wasRadio = s != null && !isLocal && isActive;
+    _openToken++;
+    _reconnectTimer?.cancel();
+    reconnecting = false;
+    if (recording) await stopRecording();
+    try {
+      await _player.stop();
+    } catch (_) {}
+    playing = false;
+    buffering = false;
+    error = null;
+    notifyListeners();
+    try {
+      await cast.connect(d);
+    } catch (e) {
+      error = 'Не удалось подключиться к «${d.name}»: $e';
+      CrashLog.write('cast: подключение к ${d.name}: $e');
+      notifyListeners();
+      return;
+    }
+    _castWas = true;
+    if (wasRadio) await _castPlay(s);
+    notifyListeners();
+  }
+
+  /// Вернуть звук на это устройство. Станция, если играла, продолжится здесь.
+  Future<void> stopCasting({bool resumeLocal = true}) async {
+    final s = current;
+    final was = isActive && !isLocal;
+    _castWas = false;
+    await cast.disconnect(stopApp: true);
+    playing = false;
+    buffering = false;
+    notifyListeners();
+    if (resumeLocal && s != null && !isLocal && was) await play(s);
+  }
+
+  Future<void> _castPlay(Station s) async {
+    current = s;
+    isLocal = false;
+    error = null;
+    buffering = true;
+    _wantPlaying = true;
+    notifyListeners();
+    try {
+      await cast.load(s, coverUrl: (coverUrl ?? '').startsWith('http') ? coverUrl : null);
+    } catch (e) {
+      CrashLog.write('cast: ${s.name}: $e');
+      error = 'Не удалось запустить на «${cast.device?.name ?? 'устройстве'}»: $e';
+      buffering = false;
+      notifyListeners();
+    }
+  }
+
+  void _onCast() {
+    if (!cast.connected) {
+      if (_castWas) {
+        // связь с устройством потеряна
+        _castWas = false;
+        playing = false;
+        buffering = false;
+        notifyListeners();
+      }
+      return;
+    }
+    switch (cast.playerState) {
+      case 'PLAYING':
+        playing = true;
+        buffering = false;
+        error = null;
+      case 'BUFFERING':
+      case 'LOADING':
+        buffering = true;
+      default: // PAUSED, IDLE
+        if (!buffering || cast.idleReason != null) {
+          playing = false;
+          buffering = false;
+        }
+        if (cast.idleReason == 'ERROR') {
+          error = 'Устройство не смогло воспроизвести поток';
+        }
+    }
+    final v = cast.volume;
+    if (v != null) volume = v * 100;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------
   // Автопереподключение
   // ------------------------------------------------------------------
 
   void _onPlaying(bool v) {
+    if (cast.connected) return; // звук идёт на другом устройстве
     playing = v;
     if (v) {
       _sessionPlayed = true;
@@ -334,7 +473,7 @@ class PlayerService extends ChangeNotifier {
   }
 
   void _onError(String e) {
-    if (e.isEmpty) return;
+    if (e.isEmpty || cast.connected) return;
     error = e;
     buffering = false;
     notifyListeners();
@@ -516,6 +655,11 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> startRecording() async {
     final s = current;
+    if (cast.connected) {
+      recorder.message = 'Запись недоступна, пока звук идёт на Chromecast';
+      notifyListeners();
+      return;
+    }
     if (isLocal || s == null || !isActive) {
       recorder.message = 'Сначала включите станцию';
       notifyListeners();
@@ -571,6 +715,8 @@ class PlayerService extends ChangeNotifier {
   @override
   void dispose() {
     settings.removeListener(_onSettingsChanged);
+    cast.removeListener(_onCast);
+    cast.dispose();
     _reconnectTimer?.cancel();
     _ticker?.cancel();
     for (final s in _subs) {

@@ -17,6 +17,8 @@ import 'services/favorites_store.dart';
 import 'services/player_service.dart';
 import 'services/radio_browser_api.dart';
 import 'services/recordings_store.dart';
+import 'services/sync/device_manager.dart';
+import 'services/sync/devices.dart';
 import 'services/window_chrome.dart';
 import 'theme/theme_manager.dart';
 import 'ui/app.dart';
@@ -51,6 +53,18 @@ Future<void> _bootstrap() async {
   final recordings = RecordingsStore();
   await recordings.load();
   final player = PlayerService(settings, CoverService(), recordings);
+
+  // Синхронизация и пульт между устройствами в одной сети.
+  final registry = DeviceRegistry(prefs);
+  final devices = DeviceManager(
+    registry: registry,
+    settings: settings,
+    favorites: favorites,
+    themes: themeManager,
+    recordings: recordings,
+    player: player,
+  );
+  unawaited(devices.start());
 
   // Android: фоновое воспроизведение и уведомление. Linux: MPRIS (виджет
   // GNOME/KDE, медиаклавиши). Windows: системные медиа-элементы.
@@ -88,6 +102,8 @@ Future<void> _bootstrap() async {
         ChangeNotifierProvider<FavoritesStore>.value(value: favorites),
         ChangeNotifierProvider<RecordingsStore>.value(value: recordings),
         ChangeNotifierProvider<PlayerService>.value(value: player),
+        ChangeNotifierProvider<DeviceRegistry>.value(value: registry),
+        ChangeNotifierProvider<DeviceManager>.value(value: devices),
         Provider<RadioBrowserApi>(create: (_) => RadioBrowserApi()),
       ],
       child: const WaveRadioApp(),

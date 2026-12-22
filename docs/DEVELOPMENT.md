@@ -67,6 +67,7 @@ GTK3 берётся из системы. Для широкой совмести�
 
 ## Устранение проблем со сборкой
 
+- **Устройства не видят друг друга при запуске из исходников.** Файрвол: TCP 48730, UDP 48731, UDP 5353 (см. `docs/DEVICES.md`).
 - **`mimalloc.o missing` на Linux.** Плагин `media_kit_libs_linux` при сборке скачивает и собирает mimalloc.
   После сорванной попытки остаётся недособранный каталог. Решение: `rm -rf build linux/flutter/ephemeral`,
   затем `./setup.sh` и `flutter run -d linux`. Нужны `make`, `git`, доступ к GitHub.

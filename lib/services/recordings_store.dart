@@ -16,6 +16,25 @@ class RecordingsStore extends ChangeNotifier {
 
   List<Recording> get items => List.unmodifiable(_items);
 
+  /// Вызывается, когда появилась новая запись у пользователя (не при синхронизации).
+  VoidCallback? onLocalChange;
+
+  Recording? byId(String id) {
+    for (final r in _items) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  /// Добавляет запись, полученную с другого устройства (без запуска синхронизации).
+  Future<void> addSynced(Recording r) async {
+    if (byId(r.id) != null) return;
+    _items.add(r);
+    _items.sort((a, b) => b.recordedAt.compareTo(a.recordedAt));
+    await _save();
+    notifyListeners();
+  }
+
   /// Папка для скачанных обложек.
   String? get coverDirPath => _coverDirPath;
 
@@ -49,6 +68,7 @@ class RecordingsStore extends ChangeNotifier {
     _items.insert(0, r);
     await _save();
     notifyListeners();
+    onLocalChange?.call();
   }
 
   /// Удаляет запись из списка и файл (и обложку) с диска.

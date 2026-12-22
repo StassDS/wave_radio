@@ -21,6 +21,10 @@ class AppSettings extends ChangeNotifier {
     updateRepo = _prefs.getString('update_repo') ?? '';
     updateToken = _prefs.getString('update_token') ?? '';
     checkUpdates = _prefs.getBool('check_updates') ?? true;
+    syncAuto = _prefs.getBool('sync_auto') ?? true;
+    syncFavorites = _prefs.getBool('sync_favorites') ?? true;
+    syncThemes = _prefs.getBool('sync_themes') ?? true;
+    syncRecordings = _prefs.getBool('sync_recordings') ?? false;
     skippedVersion = _prefs.getString('skipped_version') ?? '';
     bufferMode =
         BufferMode.values[(_prefs.getInt('buffer_mode') ?? 1).clamp(0, 2).toInt()];
@@ -46,6 +50,12 @@ class AppSettings extends ChangeNotifier {
   /// Сохранять ли «неполные» треки (запись началась/оборвалась посреди трека).
   bool saveIncomplete = true;
   bool checkUpdates = true;
+
+  /// Синхронизация между привязанными устройствами (что именно переносить).
+  bool syncAuto = true;
+  bool syncFavorites = true;
+  bool syncThemes = true;
+  bool syncRecordings = false;
   String updateRepo = '';
   String updateToken = '';
   String skippedVersion = '';
@@ -72,6 +82,16 @@ class AppSettings extends ChangeNotifier {
 
   void setSaveIncomplete(bool v) =>
       _setBool('save_incomplete', v, () => saveIncomplete = v);
+
+  void setSyncAuto(bool v) => _setBool('sync_auto', v, () => syncAuto = v);
+
+  void setSyncFavorites(bool v) =>
+      _setBool('sync_favorites', v, () => syncFavorites = v);
+
+  void setSyncThemes(bool v) => _setBool('sync_themes', v, () => syncThemes = v);
+
+  void setSyncRecordings(bool v) =>
+      _setBool('sync_recordings', v, () => syncRecordings = v);
 
   void setCheckUpdates(bool v) =>
       _setBool('check_updates', v, () => checkUpdates = v);

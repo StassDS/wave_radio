@@ -11,9 +11,14 @@ import '../services/update_service.dart';
 import '../widgets/update_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key, required this.onOpenThemes});
+  const SettingsPage({
+    super.key,
+    required this.onOpenThemes,
+    required this.onOpenDevices,
+  });
 
   final VoidCallback onOpenThemes;
+  final VoidCallback onOpenDevices;
 
   @override
   Widget build(BuildContext context) {
@@ -175,6 +180,42 @@ class SettingsPage extends StatelessWidget {
                 );
               },
             ),
+          ),
+        ),
+        section('Устройства'),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Автосинхронизация'),
+                subtitle: const Text('Избранное, темы и записи между привязанными устройствами'),
+                value: s.syncAuto,
+                onChanged: s.setSyncAuto,
+              ),
+              SwitchListTile(
+                title: const Text('Синхронизировать избранное'),
+                value: s.syncFavorites,
+                onChanged: s.setSyncFavorites,
+              ),
+              SwitchListTile(
+                title: const Text('Синхронизировать свои темы'),
+                value: s.syncThemes,
+                onChanged: s.setSyncThemes,
+              ),
+              SwitchListTile(
+                title: const Text('Синхронизировать записи'),
+                subtitle: const Text('Файлы копируются целиком'),
+                value: s.syncRecordings,
+                onChanged: s.setSyncRecordings,
+              ),
+              ListTile(
+                leading: const Icon(Icons.devices_other),
+                title: const Text('Устройства, пульт и Chromecast'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onOpenDevices,
+              ),
+            ],
           ),
         ),
         section('Обновления'),

@@ -176,10 +176,64 @@ class ThemeManager extends ChangeNotifier {
       _preview = null;
       await reload();
       select('user:$fileName');
+      onLocalChange?.call();
       return null;
     } catch (e) {
       return e.toString();
     }
+  }
+
+  /// Вызывается при изменении тем пользователем (не при синхронизации).
+  VoidCallback? onLocalChange;
+
+  /// Пользовательские темы для синхронизации: имя файла, время изменения, размер.
+  Future<List<Map<String, dynamic>>> exportUserThemes() async {
+    final out = <Map<String, dynamic>>[];
+    try {
+      final dir = await _themesDirectory();
+      for (final f in dir.listSync().whereType<File>()) {
+        if (!f.path.endsWith('.json')) continue;
+        final st = f.statSync();
+        out.add({
+          'file': f.uri.pathSegments.last,
+          'mtime': st.modified.millisecondsSinceEpoch,
+          'size': st.size,
+        });
+      }
+    } catch (e) {
+      debugPrint('exportUserThemes: $e');
+    }
+    return out;
+  }
+
+  /// Безопасное имя файла темы (без путей), иначе null.
+  static String? safeThemeName(String name) {
+    if (name.isEmpty || name.length > 120) return null;
+    if (name.contains('/') || name.contains('\\') || name.contains('..')) return null;
+    if (!name.endsWith('.json')) return null;
+    return name;
+  }
+
+  Future<List<int>?> readThemeFile(String name) async {
+    final safe = safeThemeName(name);
+    if (safe == null) return null;
+    final f = File('${(await _themesDirectory()).path}/$safe');
+    return await f.exists() ? f.readAsBytes() : null;
+  }
+
+  /// Записывает тему, пришедшую с другого устройства, сохраняя время изменения.
+  Future<void> writeSyncedTheme(String name, List<int> bytes, int mtimeMs) async {
+    final safe = safeThemeName(name);
+    if (safe == null) return;
+    try {
+      jsonDecode(utf8.decode(bytes)); // принимаем только корректный JSON
+    } catch (_) {
+      return;
+    }
+    final f = File('${(await _themesDirectory()).path}/$safe');
+    await f.writeAsBytes(bytes);
+    await f.setLastModified(DateTime.fromMillisecondsSinceEpoch(mtimeMs));
+    await reload();
   }
 
   Future<void> delete(WaveTheme theme) async {
