@@ -111,3 +111,11 @@ flutter run -d linux     # или -d <устройство Android>
 
 [Radio Browser](https://www.radio-browser.info) за каталог станций, [mpv](https://mpv.io) и
 [media_kit](https://github.com/media-kit/media-kit) за воспроизведение, iTunes и Deezer за поиск обложек.
+
+## Новое в 0.3.4
+
+- **Откат** — постоянная запись эфира в буфер заданного размера (Настройки → Откат), сохранение любого трека позже.
+- **Мини-плеер** (Linux/Windows) — кнопка в верхней панели.
+- **Визуализаторы** на фоне, свои пресеты в JSON (меню → Визуализаторы).
+- **Discord** Rich Presence — см. [docs/DISCORD.md](docs/DISCORD.md).
+- Android: исправлен запрос разрешения на уведомления, иконка и мини-плеер в шторке.

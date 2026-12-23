@@ -5,7 +5,6 @@ import 'dart:ui';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,6 +16,10 @@ import 'services/favorites_store.dart';
 import 'services/player_service.dart';
 import 'services/radio_browser_api.dart';
 import 'services/recordings_store.dart';
+import 'services/discord_presence.dart';
+import 'services/mini_window.dart';
+import 'visualizer/visualizer_manager.dart';
+import 'services/rollback_store.dart';
 import 'services/sync/device_manager.dart';
 import 'services/sync/devices.dart';
 import 'services/window_chrome.dart';
@@ -44,6 +47,7 @@ Future<void> _bootstrap() async {
     return true;
   };
   MediaKit.ensureInitialized();
+  await MiniWindow.init();
 
   final prefs = await SharedPreferences.getInstance();
   final settings = AppSettings(prefs);
@@ -52,7 +56,14 @@ Future<void> _bootstrap() async {
   final favorites = FavoritesStore(prefs)..load();
   final recordings = RecordingsStore();
   await recordings.load();
-  final player = PlayerService(settings, CoverService(), recordings);
+  final miniWindow = MiniWindow();
+  final visualizers = VisualizerManager();
+  await visualizers.load();
+  final rollback = RollbackStore(settings);
+  await rollback.load();
+  final player = PlayerService(settings, CoverService(), recordings, rollback);
+
+  final discord = DiscordPresence(settings, player);
 
   // Синхронизация и пульт между устройствами в одной сети.
   final registry = DeviceRegistry(prefs);
@@ -75,14 +86,15 @@ Future<void> _bootstrap() async {
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'com.example.wave_radio.playback',
           androidNotificationChannelName: 'Воспроизведение',
-          androidNotificationOngoing: true,
+          androidNotificationIcon: 'drawable/ic_stat_wave',
+          // уведомление остаётся на паузе, чтобы им можно было управлять
+          androidNotificationOngoing: false,
+          androidStopForegroundOnPause: false,
         ),
       );
-      if (Platform.isAndroid) {
-        Permission.notification.request(); // Android 13+: показ уведомления
-      }
-    } catch (e) {
+    } catch (e, st) {
       debugPrint('AudioService не запущен: $e');
+      CrashLog.error(e, st, where: 'AudioService.init');
     }
   }
 
@@ -101,6 +113,10 @@ Future<void> _bootstrap() async {
         ChangeNotifierProvider<ThemeManager>.value(value: themeManager),
         ChangeNotifierProvider<FavoritesStore>.value(value: favorites),
         ChangeNotifierProvider<RecordingsStore>.value(value: recordings),
+        ChangeNotifierProvider<RollbackStore>.value(value: rollback),
+        ChangeNotifierProvider<MiniWindow>.value(value: miniWindow),
+        Provider<DiscordPresence>.value(value: discord),
+        ChangeNotifierProvider<VisualizerManager>.value(value: visualizers),
         ChangeNotifierProvider<PlayerService>.value(value: player),
         ChangeNotifierProvider<DeviceRegistry>.value(value: registry),
         ChangeNotifierProvider<DeviceManager>.value(value: devices),

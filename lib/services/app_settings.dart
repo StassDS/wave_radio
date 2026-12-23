@@ -21,6 +21,12 @@ class AppSettings extends ChangeNotifier {
     updateRepo = _prefs.getString('update_repo') ?? '';
     updateToken = _prefs.getString('update_token') ?? '';
     checkUpdates = _prefs.getBool('check_updates') ?? true;
+    rollbackEnabled = _prefs.getBool('rollback_enabled') ?? false;
+    visualizerEnabled = _prefs.getBool('visualizer_enabled') ?? false;
+    visualizerId = _prefs.getString('visualizer_id') ?? 'bars';
+    discordEnabled = _prefs.getBool('discord_enabled') ?? false;
+    discordAppId = _prefs.getString('discord_app_id') ?? '';
+    rollbackMb = _prefs.getInt('rollback_mb') ?? 1024;
     syncAuto = _prefs.getBool('sync_auto') ?? true;
     syncFavorites = _prefs.getBool('sync_favorites') ?? true;
     syncThemes = _prefs.getBool('sync_themes') ?? true;
@@ -50,6 +56,18 @@ class AppSettings extends ChangeNotifier {
   /// Сохранять ли «неполные» треки (запись началась/оборвалась посреди трека).
   bool saveIncomplete = true;
   bool checkUpdates = true;
+
+  /// «Откат»: постоянная запись эфира в буфер ограниченного размера.
+  bool rollbackEnabled = false;
+
+  /// Визуализатор на фоне.
+  bool visualizerEnabled = false;
+  String visualizerId = 'bars';
+
+  /// Discord Rich Presence (Linux и Windows).
+  bool discordEnabled = false;
+  String discordAppId = '';
+  int rollbackMb = 1024;
 
   /// Синхронизация между привязанными устройствами (что именно переносить).
   bool syncAuto = true;
@@ -82,6 +100,33 @@ class AppSettings extends ChangeNotifier {
 
   void setSaveIncomplete(bool v) =>
       _setBool('save_incomplete', v, () => saveIncomplete = v);
+
+  void setVisualizerEnabled(bool v) =>
+      _setBool('visualizer_enabled', v, () => visualizerEnabled = v);
+
+  void setVisualizerId(String id) {
+    visualizerId = id;
+    _prefs.setString('visualizer_id', id);
+    notifyListeners();
+  }
+
+  void setDiscordEnabled(bool v) =>
+      _setBool('discord_enabled', v, () => discordEnabled = v);
+
+  void setDiscordAppId(String id) {
+    discordAppId = id.trim();
+    _prefs.setString('discord_app_id', discordAppId);
+    notifyListeners();
+  }
+
+  void setRollbackEnabled(bool v) =>
+      _setBool('rollback_enabled', v, () => rollbackEnabled = v);
+
+  void setRollbackMb(int mb) {
+    rollbackMb = mb;
+    _prefs.setInt('rollback_mb', mb);
+    notifyListeners();
+  }
 
   void setSyncAuto(bool v) => _setBool('sync_auto', v, () => syncAuto = v);
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -13,14 +14,16 @@ import 'cast/cast_controller.dart';
 import 'cast/cast_discovery.dart';
 import 'cover_service.dart';
 import 'crash_log.dart';
+import 'notification_permission.dart';
 import 'recordings_store.dart';
+import 'rollback_store.dart';
 import 'stream_recorder.dart';
 
 /// Обёртка над media_kit (libmpv): воспроизведение потока и сохранённых
 /// записей, громкость, ICY-метаданные, обложки, история, таймер сна, запись
 /// эфира с нарезкой по трекам и автоматическое переподключение.
 class PlayerService extends ChangeNotifier {
-  PlayerService(this.settings, this._covers, this.recordings) {
+  PlayerService(this.settings, this._covers, this.recordings, this.rollback) {
     volume = settings.volume;
     _player.setVolume(volume);
 
@@ -57,6 +60,9 @@ class PlayerService extends ChangeNotifier {
     ]);
 
     _prevCover = settings.coverArt;
+    _rollbackWasOn = settings.rollbackEnabled;
+    _visWasOn = settings.visualizerEnabled;
+    _startLevels();
     settings.addListener(_onSettingsChanged);
     cast.addListener(_onCast);
     _observeMetadata();
@@ -65,6 +71,10 @@ class PlayerService extends ChangeNotifier {
   final AppSettings settings;
   final CoverService _covers;
   final RecordingsStore recordings;
+  final RollbackStore rollback;
+  Timer? _rollbackTimer;
+  bool _rollbackWasOn = false;
+  bool _visWasOn = false;
 
   /// Вывод звука на Chromecast / колонки Google Cast.
   final CastController cast = CastController();
@@ -79,6 +89,7 @@ class PlayerService extends ChangeNotifier {
     setRecordFile: _setRecordFile,
     audioExt: _audioExt,
     recordDir: recordDirectory,
+    rollback: rollback,
     onChanged: () {
       _updateTicker();
       notifyListeners();
@@ -108,7 +119,8 @@ class PlayerService extends ChangeNotifier {
   DateTime? sleepEndsAt;
 
   // запись эфира (состояние живёт в [recorder])
-  bool get recording => recorder.wanted;
+  /// Пользователь включил запись (в режиме отката фоновая запись не считается).
+  bool get recording => recorder.wanted && recorder.keep;
   DateTime? get recordStarted => recorder.startedAt;
   String? get recordMessage => recorder.message;
   int get recordedCount => recorder.savedCount;
@@ -160,7 +172,61 @@ class PlayerService extends ChangeNotifier {
   Future<void> _openChain = Future<void>.value();
   // что уже установлено в libmpv: по умолчанию мы его параметров не трогаем
   BufferMode _appliedBuffer = BufferMode.normal;
-  bool _appliedNormalize = false;
+  String _appliedAf = '';
+
+  /// Цепочка аудиофильтров libmpv: нормализация громкости и (для визуализатора)
+  /// измеритель уровня astats с меткой wvis.
+  String _afChain() {
+    final parts = <String>[
+      if (settings.normalizeVolume) 'loudnorm=I=-16:LRA=11:TP=-1.5',
+      if (settings.visualizerEnabled)
+        '@wvis:lavfi=[astats=metadata=1:reset=1:length=0.05]',
+    ];
+    return parts.join(',');
+  }
+
+  /// Громкость эфира 0…1 для визуализатора и признак, что она настоящая.
+  final ValueNotifier<double> level = ValueNotifier(0);
+  bool levelIsReal = false;
+  Timer? _levelTimer;
+  int _levelMisses = 0;
+
+  void _startLevels() {
+    _levelTimer?.cancel();
+    if (!settings.visualizerEnabled) {
+      level.value = 0;
+      return;
+    }
+    _levelTimer = Timer.periodic(const Duration(milliseconds: 70), (_) async {
+      if (!playing) {
+        level.value *= 0.8;
+        return;
+      }
+      final p = _player.platform;
+      if (p is NativePlayer && _levelMisses < 40) {
+        try {
+          final raw = await p.getProperty(
+              'af-metadata/wvis/lavfi.astats.Overall.RMS_level');
+          final db = double.tryParse(raw.trim());
+          if (db != null && db.isFinite) {
+            levelIsReal = true;
+            _levelMisses = 0;
+            final target = ((db + 55) / 55).clamp(0.0, 1.0);
+            level.value = level.value * 0.5 + target * 0.5;
+            return;
+          }
+          if (!levelIsReal) _levelMisses++;
+        } catch (_) {
+          if (!levelIsReal) _levelMisses++;
+        }
+      }
+      if (!levelIsReal) {
+        // фильтр не отдаёт уровень — рисуем правдоподобное движение
+        final t = DateTime.now().millisecondsSinceEpoch / 1000.0;
+        level.value = 0.45 + 0.25 * math.sin(t * 2.1) + 0.15 * math.sin(t * 5.3);
+      }
+    });
+  }
 
   static const _backoff = [2, 4, 8, 15, 30, 60];
 
@@ -169,7 +235,8 @@ class PlayerService extends ChangeNotifier {
   // ------------------------------------------------------------------
 
   Future<void> play(Station station) async {
-    if (recording) await stopRecording();
+    unawaited(ensureNotificationPermission()); // мини-плеер в шторке (Android 13+)
+    await _stopRecorderFully();
     isLocal = false;
     currentRecording = null;
     current = station;
@@ -187,6 +254,7 @@ class PlayerService extends ChangeNotifier {
       return;
     }
     await _open(station);
+    _scheduleRollback();
   }
 
   /// Открытия выполняются строго по очереди: libmpv нельзя просить открыть
@@ -255,7 +323,7 @@ class PlayerService extends ChangeNotifier {
       _wantPlaying = false;
       _reconnectTimer?.cancel();
       reconnecting = false;
-      if (recording) await stopRecording();
+      await _stopRecorderFully();
       await _player.pause();
       buffering = false;
       notifyListeners();
@@ -269,7 +337,7 @@ class PlayerService extends ChangeNotifier {
     _wantPlaying = false;
     _reconnectTimer?.cancel();
     reconnecting = false;
-    if (recording) await stopRecording();
+    await _stopRecorderFully();
     if (cast.connected) cast.stopMedia();
     await _player.stop();
     current = null;
@@ -312,7 +380,7 @@ class PlayerService extends ChangeNotifier {
   // ------------------------------------------------------------------
 
   Future<void> playRecording(Recording r) async {
-    if (recording) await stopRecording();
+    await _stopRecorderFully();
     if (cast.connected) await stopCasting(resumeLocal: false);
     _openToken++; // отменяем ожидающие открытия потоков
     _reconnectTimer?.cancel();
@@ -368,7 +436,7 @@ class PlayerService extends ChangeNotifier {
     _openToken++;
     _reconnectTimer?.cancel();
     reconnecting = false;
-    if (recording) await stopRecording();
+    await _stopRecorderFully();
     try {
       await _player.stop();
     } catch (_) {}
@@ -468,6 +536,7 @@ class PlayerService extends ChangeNotifier {
       if (!isLocal && s != null && recorder.wanted && !recorder.hasSegment) {
         recorder.resume(s, title: nowPlaying, entry: _entryFor(nowPlaying));
       }
+      _scheduleRollback();
     }
     notifyListeners();
   }
@@ -522,12 +591,10 @@ class PlayerService extends ChangeNotifier {
         await p.setProperty('demuxer-readahead-secs', '$secs');
         _appliedBuffer = settings.bufferMode;
       }
-      if (_appliedNormalize != settings.normalizeVolume) {
-        await p.setProperty(
-          'af',
-          settings.normalizeVolume ? 'loudnorm=I=-16:LRA=11:TP=-1.5' : '',
-        );
-        _appliedNormalize = settings.normalizeVolume;
+      final af = _afChain();
+      if (_appliedAf != af) {
+        await p.setProperty('af', af);
+        _appliedAf = af;
       }
     } catch (e) {
       CrashLog.write('параметры libmpv не применены: $e');
@@ -535,6 +602,22 @@ class PlayerService extends ChangeNotifier {
   }
 
   void _onSettingsChanged() {
+    if (_visWasOn != settings.visualizerEnabled) {
+      _visWasOn = settings.visualizerEnabled;
+      _levelMisses = 0;
+      levelIsReal = false;
+      _startLevels();
+      unawaited(_applyAudioOptions());
+    }
+    if (_rollbackWasOn != settings.rollbackEnabled) {
+      _rollbackWasOn = settings.rollbackEnabled;
+      if (settings.rollbackEnabled) {
+        _scheduleRollback();
+      } else if (recorder.wanted && !recorder.keep) {
+        unawaited(recorder.stop());
+      }
+    }
+    unawaited(rollback.trim());
     if (_prevCover != settings.coverArt) {
       _prevCover = settings.coverArt;
       if (isLocal) return;
@@ -653,6 +736,45 @@ class PlayerService extends ChangeNotifier {
     return dir;
   }
 
+  /// Полностью останавливает запись, в том числе фоновую запись отката
+  /// (при смене станции, паузе, переходе к сохранённой записи).
+  Future<void> _stopRecorderFully() async {
+    _rollbackTimer?.cancel();
+    if (recorder.wanted) {
+      await recorder.stop();
+      _updateTicker();
+    }
+  }
+
+  /// Запускает фоновую запись для «Отката» через пару секунд после начала
+  /// звука: к этому времени mpv уже знает формат потока.
+  void _scheduleRollback() {
+    _rollbackTimer?.cancel();
+    if (!settings.rollbackEnabled) return;
+    _rollbackTimer = Timer(const Duration(seconds: 2), () async {
+      final s = current;
+      if (!settings.rollbackEnabled ||
+          s == null ||
+          isLocal ||
+          cast.connected ||
+          !playing ||
+          recorder.wanted ||
+          _player.platform is! NativePlayer) {
+        return;
+      }
+      try {
+        await recorder.start(
+          s,
+          title: nowPlaying,
+          entry: _entryFor(nowPlaying),
+          keepTracks: false,
+        );
+      } catch (e, st) {
+        CrashLog.error(e, st, where: 'rollback start');
+      }
+    });
+  }
+
   Future<void> startRecording() async {
     final s = current;
     if (cast.connected) {
@@ -670,13 +792,21 @@ class PlayerService extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    await recorder.start(s, title: nowPlaying, entry: _entryFor(nowPlaying));
+    if (recorder.wanted) {
+      recorder.beginKeep(); // фоновая запись отката уже идёт — просто сохраняем треки
+    } else {
+      await recorder.start(s, title: nowPlaying, entry: _entryFor(nowPlaying));
+    }
     _updateTicker();
     notifyListeners();
   }
 
   Future<void> stopRecording() async {
-    await recorder.stop();
+    if (settings.rollbackEnabled && recorder.wanted) {
+      recorder.endKeep(); // откат продолжает писать в буфер
+    } else {
+      await recorder.stop();
+    }
     _updateTicker();
     notifyListeners();
   }
@@ -718,6 +848,9 @@ class PlayerService extends ChangeNotifier {
     cast.removeListener(_onCast);
     cast.dispose();
     _reconnectTimer?.cancel();
+    _rollbackTimer?.cancel();
+    _levelTimer?.cancel();
+    level.dispose();
     _ticker?.cancel();
     for (final s in _subs) {
       s.cancel();

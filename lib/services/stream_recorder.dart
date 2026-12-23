@@ -12,6 +12,7 @@ import 'app_settings.dart';
 import 'crash_log.dart';
 import 'id3_tagger.dart';
 import 'recordings_store.dart';
+import 'rollback_store.dart';
 
 /// Текущий фрагмент записи.
 class _Segment {
@@ -55,10 +56,12 @@ class StreamRecorder {
     required this.setRecordFile,
     required this.audioExt,
     required this.recordDir,
+    required this.rollback,
     required this.onChanged,
   });
 
   final RecordingsStore store;
+  final RollbackStore rollback;
   final AppSettings settings;
 
   /// Включить запись в файл (пустая строка — остановить).
@@ -76,7 +79,13 @@ class StreamRecorder {
   /// а не является границей.
   static const _initialTitleWindow = Duration(seconds: 6);
 
+  /// Идёт ли запись фрагментов (в режиме отката — постоянно, пока играет станция).
   bool wanted = false;
+
+  /// Пользователь нажал «Запись»: завершённые треки сохраняются в «Записи».
+  /// Без этого, при включённом откате, они уходят в буфер.
+  bool keep = false;
+  DateTime? keepSince;
   DateTime? startedAt;
   int savedCount = 0;
   String? message;
@@ -101,17 +110,26 @@ class StreamRecorder {
   // Управление
   // ------------------------------------------------------------------
 
-  Future<void> start(Station s, {String? title, TrackEntry? entry}) =>
+  /// [keepTracks] = false: фоновая запись для «Отката» (треки идут в буфер).
+  Future<void> start(
+    Station s, {
+    String? title,
+    TrackEntry? entry,
+    bool keepTracks = true,
+  }) =>
       _enqueue(() async {
         if (wanted) return;
         wanted = true;
+        keep = keepTracks;
+        keepSince = keepTracks ? DateTime.now() : null;
         startedAt = DateTime.now();
         savedCount = 0;
-        message = 'Идёт запись…';
+        message = keepTracks ? 'Идёт запись…' : null;
         try {
           await _begin(s, atBoundary: false, title: title, entry: entry);
         } catch (e) {
           wanted = false;
+          keep = false;
           startedAt = null;
           _seg = null;
           message = 'Не удалось начать запись: $e';
@@ -119,15 +137,35 @@ class StreamRecorder {
         onChanged();
       });
 
+  /// Включить сохранение в «Записи» для уже идущей фоновой записи (откат).
+  void beginKeep() {
+    if (!wanted) return;
+    keep = true;
+    keepSince = DateTime.now();
+    savedCount = 0;
+    message = 'Идёт запись…';
+    onChanged();
+  }
+
+  /// Выключить сохранение в «Записи», оставив фоновую запись отката.
+  void endKeep() {
+    keep = false;
+    keepSince = null;
+    onChanged();
+  }
+
   /// Пользователь остановил запись.
   Future<void> stop() => _enqueue(() async {
         wanted = false;
+        final k = keep;
+        keep = false;
+        keepSince = null;
         final seg = _seg;
         _seg = null;
         if (seg != null) {
           final ended = DateTime.now();
           await _clear();
-          _finalize(seg, endedAt: ended, endedAtBoundary: false);
+          _finalize(seg, endedAt: ended, endedAtBoundary: false, keepIt: k);
         }
         startedAt = null;
         onChanged();
@@ -140,8 +178,8 @@ class StreamRecorder {
         _seg = null;
         final ended = DateTime.now();
         await _clear();
-        _finalize(seg, endedAt: ended, endedAtBoundary: false);
-        message = 'Поток прервался, жду переподключения…';
+        _finalize(seg, endedAt: ended, endedAtBoundary: false, keepIt: keep);
+        if (keep) message = 'Поток прервался, жду переподключения…';
         onChanged();
       });
 
@@ -151,7 +189,7 @@ class StreamRecorder {
         if (!wanted || _seg != null) return;
         try {
           await _begin(s, atBoundary: false, title: title, entry: entry);
-          message = 'Идёт запись…';
+          if (keep) message = 'Идёт запись…';
         } catch (e) {
           message = 'Не удалось продолжить запись: $e';
         }
@@ -183,7 +221,7 @@ class StreamRecorder {
         onChanged();
         return;
       }
-      _finalize(seg, endedAt: ended, endedAtBoundary: true);
+      _finalize(seg, endedAt: ended, endedAtBoundary: true, keepIt: keep);
       onChanged();
     });
   }
@@ -199,7 +237,8 @@ class StreamRecorder {
     TrackEntry? entry,
   }) async {
     final ext = await audioExt() ?? _extFromStation(s);
-    final dir = await recordDir();
+    // при включённом откате фрагменты пишутся в буфер, оттуда же их забирает «Запись»
+    final dir = settings.rollbackEnabled ? await rollback.directory() : await recordDir();
     // временное скрытое имя; настоящее появится при сохранении, когда будет
     // известно, полный фрагмент или нет
     final path = '${dir.path}${Platform.pathSeparator}'
@@ -226,14 +265,16 @@ class StreamRecorder {
     _Segment seg, {
     required DateTime endedAt,
     required bool endedAtBoundary,
+    required bool keepIt,
   }) {
-    unawaited(_finalizeAsync(seg, endedAt, endedAtBoundary));
+    unawaited(_finalizeAsync(seg, endedAt, endedAtBoundary, keepIt));
   }
 
   Future<void> _finalizeAsync(
     _Segment seg,
     DateTime endedAt,
     bool endedAtBoundary,
+    bool keepIt,
   ) async {
     try {
       // libmpv закрывает файл в своём потоке — даём ему время
@@ -258,106 +299,192 @@ class StreamRecorder {
       }
 
       final tooShort = seconds < minSeconds || size < 4096;
-      final skipPartial =
-          status == RecStatus.partial && !settings.saveIncomplete;
-      if (tooShort || skipPartial) {
+      if (tooShort) {
         await _tryDelete(file);
         return;
       }
 
-      final parsed = _parseTitle(seg.title);
-      final stationName = seg.station.name;
-      final suffix = switch (status) {
-        RecStatus.full => '',
-        RecStatus.partial => ' [неполный]',
-        RecStatus.unsplit => ' [без разделения]',
-      };
-      final base = _clip(
-        seg.title != null
-            ? _safe(seg.title!)
-            : '${_safe(stationName)} - ${_stamp(seg.startedAt)}',
-        120,
-      );
-
-      final id = DateTime.now().microsecondsSinceEpoch.toString();
-
-      // обложка: скачиваем копию (для списка записей и для тега)
+      final fullTitle = seg.title;
       final coverUrl = settings.coverArt ? seg.entry?.coverUrl : null;
-      Uint8List? coverBytes;
-      String? coverPath;
-      if (coverUrl != null && store.coverDirPath != null) {
-        coverBytes = await _download(coverUrl);
-        if (coverBytes != null) {
-          final png = coverBytes.length > 4 &&
-              coverBytes[0] == 0x89 &&
-              coverBytes[1] == 0x50;
-          coverPath = '${store.coverDirPath}${Platform.pathSeparator}'
-              '$id.${png ? 'png' : 'jpg'}';
-          try {
-            await File(coverPath).writeAsBytes(coverBytes);
-          } catch (_) {
-            coverPath = null;
-          }
-        }
+
+      // откат: трек уходит в буфер, пока пользователь не нажал «Запись»
+      if (settings.rollbackEnabled && !keepIt) {
+        final parsed = _parseTitle(fullTitle);
+        final id = DateTime.now().microsecondsSinceEpoch.toString();
+        final dest = '${file.parent.path}${Platform.pathSeparator}$id.${seg.ext}';
+        await _rename(file, dest);
+        await rollback.add(
+          Recording(
+            id: id,
+            path: dest,
+            title: parsed.title,
+            artist: parsed.artist,
+            station: seg.station.name,
+            stationUrl: seg.station.url,
+            stationId: seg.station.id,
+            stationFavicon: seg.station.favicon,
+            recordedAt: seg.startedAt,
+            durationMs: endedAt.difference(seg.startedAt).inMilliseconds,
+            sizeBytes: await File(dest).length(),
+            status: status,
+            coverUrl: coverUrl,
+          ),
+        );
+        return;
       }
 
-      // ID3-тег с указанием, откуда записан трек (mp3 и aac)
-      if (seg.ext == 'mp3' || seg.ext == 'aac') {
-        try {
-          await Id3Tagger.write(
-            file,
-            Id3Info(
-              title: parsed.title.isEmpty ? null : parsed.title,
-              artist: parsed.artist.isEmpty ? null : parsed.artist,
-              album: stationName,
-              year: seg.startedAt.year.toString(),
-              comment: 'Записано с радиостанции «$stationName» '
-                  '(${seg.station.url}). Статус: ${_statusText(status)}.',
-              extra: {
-                'SOURCE_STATION': stationName,
-                'SOURCE_URL': seg.station.url,
-                'RECORDING_STATUS': status.name,
-                'RECORDED_AT': seg.startedAt.toIso8601String(),
-              },
-              cover: coverBytes,
-            ),
-          );
-        } catch (e, st) {
-          CrashLog.error(e, st, where: 'ID3');
-        }
+      if (status == RecStatus.partial && !settings.saveIncomplete) {
+        await _tryDelete(file);
+        return;
       }
 
-      final finalPath =
-          await _uniquePath(file.parent.path, '$base$suffix', seg.ext);
-      await _rename(file, finalPath);
-
-      final finalSize = await File(finalPath).length();
-      await store.add(
-        Recording(
-          id: id,
-          path: finalPath,
-          title: parsed.title,
-          artist: parsed.artist,
-          station: stationName,
-          stationUrl: seg.station.url,
-          stationId: seg.station.id,
-          stationFavicon: seg.station.favicon,
-          recordedAt: seg.startedAt,
-          durationMs: endedAt.difference(seg.startedAt).inMilliseconds,
-          sizeBytes: finalSize,
-          status: status,
-          coverPath: coverPath,
-          coverUrl: coverUrl,
-        ),
+      await _saveToLibrary(
+        file,
+        fullTitle: fullTitle,
+        station: seg.station.name,
+        stationUrl: seg.station.url,
+        stationId: seg.station.id,
+        stationFavicon: seg.station.favicon,
+        ext: seg.ext,
+        startedAt: seg.startedAt,
+        durationMs: endedAt.difference(seg.startedAt).inMilliseconds,
+        status: status,
+        coverUrl: coverUrl,
       );
-      savedCount++;
-      message = 'Сохранено: ${seg.title ?? stationName} (${_statusText(status)})';
-      onChanged();
     } catch (e, st) {
       CrashLog.error(e, st, where: 'finalize');
       message = 'Не удалось сохранить фрагмент: $e';
       onChanged();
     }
+  }
+
+  /// Сохраняет трек из буфера отката в «Записи». Файл при этом переносится.
+  Future<bool> promote(Recording r) async {
+    try {
+      final file = File(r.path);
+      if (!await file.exists()) return false;
+      final ext = r.path.contains('.') ? r.path.split('.').last : 'mp3';
+      await _saveToLibrary(
+        file,
+        fullTitle: r.title.isEmpty
+            ? null
+            : (r.artist.isEmpty ? r.title : '${r.artist} - ${r.title}'),
+        station: r.station,
+        stationUrl: r.stationUrl,
+        stationId: r.stationId,
+        stationFavicon: r.stationFavicon,
+        ext: ext,
+        startedAt: r.recordedAt,
+        durationMs: r.durationMs,
+        status: r.status,
+        coverUrl: r.coverUrl,
+      );
+      await rollback.remove(r, deleteFile: false);
+      return true;
+    } catch (e, st) {
+      CrashLog.error(e, st, where: 'promote');
+      return false;
+    }
+  }
+
+  /// Теги, обложка, понятное имя файла и запись в список «Записи».
+  Future<void> _saveToLibrary(
+    File file, {
+    required String? fullTitle,
+    required String station,
+    required String stationUrl,
+    required String stationId,
+    required String stationFavicon,
+    required String ext,
+    required DateTime startedAt,
+    required int durationMs,
+    required RecStatus status,
+    required String? coverUrl,
+  }) async {
+    final parsed = _parseTitle(fullTitle);
+    final suffix = switch (status) {
+      RecStatus.full => '',
+      RecStatus.partial => ' [неполный]',
+      RecStatus.unsplit => ' [без разделения]',
+    };
+    final base = _clip(
+      fullTitle != null
+          ? _safe(fullTitle)
+          : '${_safe(station)} - ${_stamp(startedAt)}',
+      120,
+    );
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+
+    // обложка: скачиваем копию (для списка записей и для тега)
+    Uint8List? coverBytes;
+    String? coverPath;
+    if (coverUrl != null && store.coverDirPath != null) {
+      coverBytes = await _download(coverUrl);
+      if (coverBytes != null) {
+        final png = coverBytes.length > 4 &&
+            coverBytes[0] == 0x89 &&
+            coverBytes[1] == 0x50;
+        coverPath = '${store.coverDirPath}${Platform.pathSeparator}'
+            '$id.${png ? 'png' : 'jpg'}';
+        try {
+          await File(coverPath).writeAsBytes(coverBytes);
+        } catch (_) {
+          coverPath = null;
+        }
+      }
+    }
+
+    // ID3-тег с указанием, откуда записан трек (mp3 и aac)
+    if (ext == 'mp3' || ext == 'aac') {
+      try {
+        await Id3Tagger.write(
+          file,
+          Id3Info(
+            title: parsed.title.isEmpty ? null : parsed.title,
+            artist: parsed.artist.isEmpty ? null : parsed.artist,
+            album: station,
+            year: startedAt.year.toString(),
+            comment: 'Записано с радиостанции «$station» '
+                '($stationUrl). Статус: ${_statusText(status)}.',
+            extra: {
+              'SOURCE_STATION': station,
+              'SOURCE_URL': stationUrl,
+              'RECORDING_STATUS': status.name,
+              'RECORDED_AT': startedAt.toIso8601String(),
+            },
+            cover: coverBytes,
+          ),
+        );
+      } catch (e, st) {
+        CrashLog.error(e, st, where: 'ID3');
+      }
+    }
+
+    final target = await recordDir();
+    final finalPath = await _uniquePath(target.path, '$base$suffix', ext);
+    await _rename(file, finalPath);
+
+    await store.add(
+      Recording(
+        id: id,
+        path: finalPath,
+        title: parsed.title,
+        artist: parsed.artist,
+        station: station,
+        stationUrl: stationUrl,
+        stationId: stationId,
+        stationFavicon: stationFavicon,
+        recordedAt: startedAt,
+        durationMs: durationMs,
+        sizeBytes: await File(finalPath).length(),
+        status: status,
+        coverPath: coverPath,
+        coverUrl: coverUrl,
+      ),
+    );
+    savedCount++;
+    message = 'Сохранено: ${fullTitle ?? station} (${_statusText(status)})';
+    onChanged();
   }
 
   // ------------------------------------------------------------------

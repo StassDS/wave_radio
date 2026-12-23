@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,18 +8,24 @@ import '../services/player_service.dart';
 import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/add_station_dialog.dart';
+import '../services/mini_window.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/mini_window_view.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/now_playing_panel.dart';
 import 'catalog_page.dart';
 import 'devices_page.dart';
 import 'library_page.dart';
+import '../services/notification_permission.dart';
 import 'recordings_page.dart';
+import 'rollback_page.dart';
+import 'visualizers_page.dart';
+import '../visualizer/visualizer_background.dart';
 import 'settings_page.dart';
 import 'theme_editor_page.dart';
 import 'themes_page.dart';
 
-enum AppView { library, discover, recordings, devices, themes, themeEditor, settings }
+enum AppView { library, discover, recordings, rollback, visualizers, devices, themes, themeEditor, settings }
 
 /// Каркас приложения.
 /// Широкий экран (Linux, планшет): список слева + панель «Сейчас играет» справа.
@@ -36,6 +44,9 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Android 13+: без разрешения на уведомления нет мини-плеера в шторке.
+      // Запрашиваем, когда окно уже на экране (раньше система молча отказывала).
+      unawaited(ensureNotificationPermission());
       if (mounted && context.read<AppSettings>().checkUpdates) {
         checkForUpdates(context);
       }
@@ -77,6 +88,8 @@ class _HomeShellState extends State<HomeShell> {
       AppView.library => 'Волна',
       AppView.discover => 'Каталог',
       AppView.recordings => 'Записи',
+      AppView.rollback => 'Откат',
+      AppView.visualizers => 'Визуализаторы',
       AppView.devices => 'Устройства',
       AppView.themes => 'Темы',
       AppView.themeEditor => 'Редактор темы',
@@ -98,6 +111,12 @@ class _HomeShellState extends State<HomeShell> {
             ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       actions: [
+        if (MiniWindow.supported)
+          IconButton(
+            tooltip: 'Мини-плеер',
+            icon: const Icon(Icons.picture_in_picture_alt_outlined),
+            onPressed: () => context.read<MiniWindow>().enter(),
+          ),
         if (isLibrary)
           PopupMenuButton<String>(
             icon: const Icon(Icons.menu),
@@ -107,6 +126,10 @@ class _HomeShellState extends State<HomeShell> {
                   _go(AppView.discover);
                 case 'recordings':
                   _go(AppView.recordings);
+                case 'rollback':
+                  _go(AppView.rollback);
+                case 'visualizers':
+                  _go(AppView.visualizers);
                 case 'devices':
                   _cameFromSettings = false;
                   _go(AppView.devices);
@@ -122,6 +145,8 @@ class _HomeShellState extends State<HomeShell> {
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'discover', child: Text('Каталог станций')),
               PopupMenuItem(value: 'recordings', child: Text('Записи')),
+              PopupMenuItem(value: 'rollback', child: Text('Откат')),
+              PopupMenuItem(value: 'visualizers', child: Text('Визуализаторы')),
               PopupMenuItem(value: 'devices', child: Text('Устройства')),
               PopupMenuItem(value: 'custom', child: Text('Своя станция')),
               PopupMenuItem(value: 'themes', child: Text('Темы')),
@@ -144,6 +169,8 @@ class _HomeShellState extends State<HomeShell> {
           LibraryPage(onDiscover: () => _go(AppView.discover)),
           const CatalogPage(),
           const RecordingsPage(),
+          const RollbackPage(),
+          const VisualizersPage(),
           const DevicesPage(),
           ThemesPage(onEdit: _openEditor),
           _editSource == null
@@ -175,8 +202,9 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeManager>().current;
     final wide = MediaQuery.sizeOf(context).width >= 800;
+    if (context.watch<MiniWindow>().active) return const MiniWindowView();
 
-    final Widget body;
+    Widget body;
     if (wide) {
       body = Scaffold(
         body: Row(
@@ -200,6 +228,22 @@ class _HomeShellState extends State<HomeShell> {
             const MiniPlayer(),
           ],
         ),
+      );
+    }
+
+    // Визуализатор: фон за интерфейсом, поверх него прозрачные экраны.
+    final showVis = context.watch<AppSettings>().visualizerEnabled;
+    if (showVis) {
+      final base = Theme.of(context);
+      body = Stack(
+        children: [
+          Positioned.fill(child: ColoredBox(color: base.scaffoldBackgroundColor)),
+          const Positioned.fill(child: VisualizerBackground()),
+          Theme(
+            data: base.copyWith(scaffoldBackgroundColor: Colors.transparent),
+            child: body,
+          ),
+        ],
       );
     }
 

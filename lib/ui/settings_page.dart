@@ -1,3 +1,4 @@
+import '../services/discord_presence.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -129,6 +130,102 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
         ),
+        section('Откат'),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Постоянно записывать эфир'),
+                subtitle: const Text(
+                  'Пока играет станция, программа пишет эфир в буфер и режет '
+                  'его по трекам. Любой недавний трек можно сохранить во '
+                  'вкладке «Откат», в том числе после перезапуска программы.',
+                ),
+                value: s.rollbackEnabled,
+                onChanged: s.setRollbackEnabled,
+              ),
+              ListTile(
+                title: const Text('Размер буфера'),
+                subtitle: const Text(
+                  'Когда место кончается, удаляются самые старые треки.',
+                ),
+                trailing: DropdownButton<int>(
+                  value: const [256, 512, 1024, 2048, 5120, 10240, 20480]
+                          .contains(s.rollbackMb)
+                      ? s.rollbackMb
+                      : 1024,
+                  onChanged: (v) {
+                    if (v != null) s.setRollbackMb(v);
+                  },
+                  items: const [
+                    DropdownMenuItem(value: 256, child: Text('256 МБ')),
+                    DropdownMenuItem(value: 512, child: Text('512 МБ')),
+                    DropdownMenuItem(value: 1024, child: Text('1 ГБ')),
+                    DropdownMenuItem(value: 2048, child: Text('2 ГБ')),
+                    DropdownMenuItem(value: 5120, child: Text('5 ГБ')),
+                    DropdownMenuItem(value: 10240, child: Text('10 ГБ')),
+                    DropdownMenuItem(value: 20480, child: Text('20 ГБ')),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (DiscordPresence.supported) ...[
+          section('Discord'),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  title: const Text('Показывать в профиле Discord'),
+                  subtitle: Text(
+                    'Статус «Слушает …»: трек и станция. Нужен запущенный Discord '
+                    'и свой Application ID (см. docs/DISCORD.md).'
+                    '${context.read<DiscordPresence>().status.isEmpty ? '' : '\n${context.read<DiscordPresence>().status}'}',
+                  ),
+                  value: s.discordEnabled,
+                  onChanged: s.setDiscordEnabled,
+                ),
+                ListTile(
+                  title: const Text('Application ID'),
+                  subtitle: Text(
+                    s.discordAppId.isEmpty ? 'не задан' : s.discordAppId,
+                    style: TextStyle(color: muted),
+                  ),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () async {
+                    final ctl = TextEditingController(text: s.discordAppId);
+                    final v = await showDialog<String>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Discord Application ID'),
+                        content: TextField(
+                          controller: ctl,
+                          autofocus: true,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            hintText: 'например 123456789012345678',
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Отмена')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(ctx, ctl.text),
+                              child: const Text('Сохранить')),
+                        ],
+                      ),
+                    );
+                    if (v != null) s.setDiscordAppId(v);
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
         section('Внешний вид'),
         Card(
           clipBehavior: Clip.antiAlias,

@@ -69,6 +69,20 @@ ANDROID_SERVICES = """
 """
 
 
+STAT_ICON = """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3,10h2v4H3zM7,6h2v12H7zM11,3h2v18h-2zM15,7h2v10h-2zM19,10h2v4h-2z" />
+</vector>
+"""
+
+
 def patch_android() -> None:
     manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
     if not manifest.exists():
@@ -106,6 +120,11 @@ def patch_android() -> None:
     if text != original:
         write(manifest, text)
         print("Android: AndroidManifest.xml обновлён")
+
+    # монохромная иконка для строки состояния и уведомления плеера
+    icon = ROOT / "android/app/src/main/res/drawable/ic_stat_wave.xml"
+    icon.parent.mkdir(parents=True, exist_ok=True)
+    write(icon, STAT_ICON)
 
     # MainActivity должна наследоваться от AudioServiceActivity
     for activity in (ROOT / "android/app/src/main").rglob("MainActivity.kt"):
