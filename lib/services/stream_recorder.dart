@@ -282,6 +282,7 @@ class StreamRecorder {
 
       final file = File(seg.path);
       if (!await file.exists()) {
+        CrashLog.write('запись: файл ${seg.path} не создан');
         message = 'Запись не создалась: этот формат потока не поддерживает запись';
         onChanged();
         return;
@@ -298,6 +299,8 @@ class StreamRecorder {
         status = RecStatus.partial;
       }
 
+      CrashLog.write('запись: фрагмент ${seg.ext} ${seconds}с ${size}Б '
+          'статус=${status.name} keep=$keepIt откат=${settings.rollbackEnabled}');
       final tooShort = seconds < minSeconds || size < 4096;
       if (tooShort) {
         await _tryDelete(file);

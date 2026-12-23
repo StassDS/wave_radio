@@ -179,8 +179,6 @@ class PlayerService extends ChangeNotifier {
   String _afChain() {
     final parts = <String>[
       if (settings.normalizeVolume) 'loudnorm=I=-16:LRA=11:TP=-1.5',
-      if (settings.visualizerEnabled)
-        '@wvis:lavfi=[astats=metadata=1:reset=1:length=0.05]',
     ];
     return parts.join(',');
   }
@@ -202,26 +200,8 @@ class PlayerService extends ChangeNotifier {
         level.value *= 0.8;
         return;
       }
-      final p = _player.platform;
-      if (p is NativePlayer && _levelMisses < 40) {
-        try {
-          final raw = await p.getProperty(
-              'af-metadata/wvis/lavfi.astats.Overall.RMS_level');
-          final db = double.tryParse(raw.trim());
-          if (db != null && db.isFinite) {
-            levelIsReal = true;
-            _levelMisses = 0;
-            final target = ((db + 55) / 55).clamp(0.0, 1.0);
-            level.value = level.value * 0.5 + target * 0.5;
-            return;
-          }
-          if (!levelIsReal) _levelMisses++;
-        } catch (_) {
-          if (!levelIsReal) _levelMisses++;
-        }
-      }
-      if (!levelIsReal) {
-        // фильтр не отдаёт уровень — рисуем правдоподобное движение
+      {
+        // настоящий уровень из libmpv ронял приложение, поэтому движение условное
         final t = DateTime.now().millisecondsSinceEpoch / 1000.0;
         level.value = 0.45 + 0.25 * math.sin(t * 2.1) + 0.15 * math.sin(t * 5.3);
       }
@@ -607,7 +587,6 @@ class PlayerService extends ChangeNotifier {
       _levelMisses = 0;
       levelIsReal = false;
       _startLevels();
-      unawaited(_applyAudioOptions());
     }
     if (_rollbackWasOn != settings.rollbackEnabled) {
       _rollbackWasOn = settings.rollbackEnabled;
