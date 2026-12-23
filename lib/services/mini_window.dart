@@ -19,9 +19,9 @@ class MiniWindow extends ChangeNotifier {
   static Future<void> init() async {
     if (!supported) return;
     try {
-      await windowManager.ensureInitialized();
+      await WindowManager.instance.ensureInitialized();
     } catch (e, st) {
-      CrashLog.error(e, st, where: 'windowManager.init');
+      CrashLog.error(e, st, where: 'WindowManager.instance.init');
     }
   }
 
@@ -30,11 +30,11 @@ class MiniWindow extends ChangeNotifier {
   Future<void> enter() async {
     if (!supported || active) return;
     try {
-      _saved = await windowManager.getSize();
-      if (await windowManager.isMaximized()) await windowManager.unmaximize();
-      await windowManager.setMinimumSize(const Size(300, 100));
-      await windowManager.setSize(miniSize);
-      await windowManager.setAlwaysOnTop(true);
+      _saved = await WindowManager.instance.getSize();
+      if (await WindowManager.instance.isMaximized()) await WindowManager.instance.unmaximize();
+      await WindowManager.instance.setMinimumSize(const Size(300, 100));
+      await WindowManager.instance.setSize(miniSize);
+      await WindowManager.instance.setAlwaysOnTop(true);
       active = true;
       notifyListeners();
     } catch (e, st) {
@@ -45,9 +45,9 @@ class MiniWindow extends ChangeNotifier {
   Future<void> leave() async {
     if (!supported || !active) return;
     try {
-      await windowManager.setAlwaysOnTop(false);
-      await windowManager.setMinimumSize(const Size(360, 480));
-      await windowManager.setSize(_saved ?? const Size(1000, 680));
+      await WindowManager.instance.setAlwaysOnTop(false);
+      await WindowManager.instance.setMinimumSize(const Size(360, 480));
+      await WindowManager.instance.setSize(_saved ?? const Size(1000, 680));
     } catch (e, st) {
       CrashLog.error(e, st, where: 'mini leave');
     }
