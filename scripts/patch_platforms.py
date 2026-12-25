@@ -6,11 +6,12 @@
 media_kit: отключает Lua-скрипты libmpv (см. patch_media_kit) — без этого на
          Linux с системным libmpv+LuaJIT программа падает с SIGSEGV.
 Android: интернет, http-потоки, фоновое воспроизведение (audio_service),
-         название приложения.
+         название приложения, подпись постоянным ключом.
 Linux:   цвет заголовка окна из Dart (канал wave_radio/window), название
          и размер окна.
 """
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -81,6 +82,47 @@ STAT_ICON = """<?xml version="1.0" encoding="utf-8"?>
         android:pathData="M3,10h2v4H3zM7,6h2v12H7zM11,3h2v18h-2zM15,7h2v10h-2zM19,10h2v4h-2z" />
 </vector>
 """
+
+
+# Постоянный ключ берётся из переменных окружения: путь к файлу и пароль. Без них
+# сборка остаётся на отладочном ключе. Ключ и пароль в репозиторий не попадают.
+ANDROID_SIGNING = """
+    // Wave Radio: постоянный ключ (см. scripts/patch_platforms.py)
+    val waveKeystore = System.getenv("WAVE_KEYSTORE").orEmpty()
+    if (waveKeystore.isNotEmpty()) {
+        signingConfigs.create("wave") {
+            storeFile = file(waveKeystore)
+            storePassword = System.getenv("WAVE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("WAVE_KEY_ALIAS") ?: "wave"
+            keyPassword = System.getenv("WAVE_KEYSTORE_PASSWORD")
+        }
+    }
+
+"""
+
+
+def patch_android_signing() -> None:
+    gradle = ROOT / "android/app/build.gradle.kts"
+    text = read(gradle) if gradle.exists() else ""
+    if "WAVE_KEYSTORE" in text:
+        return
+    types = "    buildTypes {\n"
+    debug = 'signingConfig = signingConfigs.getByName("debug")'
+    if types not in text or debug not in text:
+        print("Android: не нашёл место для подписи в build.gradle.kts")
+        if os.environ.get("WAVE_KEYSTORE"):
+            sys.exit(1)  # ключ задан, а подписать им нельзя
+        return
+    text = text.replace(types, ANDROID_SIGNING.lstrip("\n") + types, 1)
+    text = text.replace(
+        debug,
+        "signingConfig = signingConfigs.getByName(\n"
+        '                if (waveKeystore.isNotEmpty()) "wave" else "debug"\n'
+        "            )",
+        1,
+    )
+    write(gradle, text)
+    print("Android: build.gradle.kts — подпись постоянным ключом")
 
 
 def patch_android() -> None:
@@ -420,6 +462,7 @@ def patch_media_kit() -> None:
 
 if __name__ == "__main__":
     patch_android()
+    patch_android_signing()
     patch_linux()
     patch_windows()
     patch_media_kit()

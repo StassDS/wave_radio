@@ -15,3 +15,7 @@ __pycache__/
 pubspec.lock
 *.log
 build.log
+
+# ключи подписи APK
+*.jks
+*.keystore

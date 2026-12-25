@@ -64,6 +64,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Постоянный ключ лежит в секретах репозитория (docs/DEVELOPMENT.md,
+      # «Подпись APK»). Релиз без него не собираем: такой APK не установится
+      # поверх прошлой версии.
+      - name: Ключ подписи
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          WAVE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$WAVE_KEYSTORE_PASSWORD" ]; then
+            msg="Не заданы секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD"
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "::error::$msg"; exit 1
+            fi
+            echo "::warning::$msg: APK будет подписан отладочным ключом"; exit 0
+          fi
+          file="$RUNNER_TEMP/wave-radio.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -di > "$file" || {
+            echo "::error::ANDROID_KEYSTORE_BASE64 повреждён"; exit 1; }
+          keytool -list -keystore "$file" -alias wave \
+            -storepass:env WAVE_KEYSTORE_PASSWORD > /dev/null || {
+            echo "::error::Ключ не открывается: проверьте пароль и имя ключа (wave)"; exit 1; }
+          echo "WAVE_KEYSTORE=$file" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -71,6 +93,8 @@ jobs:
       - name: Подготовка проекта
         run: ./setup.sh
       - name: Сборка APK
+        env:
+          WAVE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: ./scripts/build_android_apk.sh
       - uses: actions/upload-artifact@v4
         with:

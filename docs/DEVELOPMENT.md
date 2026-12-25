@@ -59,11 +59,43 @@ GTK3 берётся из системы. Для широкой совмести�
 его куда угодно и запускайте `wave_radio.exe`. Нужны Flutter и Visual Studio с
 компонентом «Разработка классических приложений на C++».
 
-**Android (APK).** Нужны Android SDK и JDK 17 (`flutter doctor`). APK подписан
-отладочным ключом: его можно ставить на свой телефон (разрешите установку из
-неизвестных источников). Для публикации в магазине нужен собственный ключ.
+**Android (APK).** Нужны Android SDK и JDK 17 (`flutter doctor`). Без настройки
+APK подписывается отладочным ключом этого компьютера, см. «Подпись APK» ниже.
 `build_android_apk.sh --split` дополнительно делает меньшие APK под каждую
 архитектуру.
+
+### Подпись APK
+
+Android ставит обновление поверх старой версии, только если обе подписаны одним
+ключом. Поэтому релизы на GitHub подписываются постоянным ключом из секретов
+репозитория (Settings → Secrets and variables → Actions):
+
+| Секрет | Что в нём |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | файл ключа `.jks` в виде base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | пароль к нему |
+
+Создать ключ (`keytool` есть в любом JDK). Имя ключа внутри файла должно быть `wave`:
+
+```bash
+keytool -genkeypair -v -storetype PKCS12 -keystore wave-radio.jks -alias wave \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Wave Radio"
+```
+
+Храните копию файла и пароль вне репозитория: без них обновления перестанут
+ставиться поверх. Сборка по тегу без секретов останавливается с ошибкой, а ручной
+запуск (Run workflow) предупреждает и берёт отладочный ключ.
+
+Тем же ключом можно подписать локальную сборку. Нужны `ANDROID_HOME`, а также
+`java` и `keytool` в `PATH`:
+
+```bash
+export WAVE_KEYSTORE=/полный/путь/wave-radio.jks
+read -rs WAVE_KEYSTORE_PASSWORD && export WAVE_KEYSTORE_PASSWORD
+./scripts/build_android_apk.sh
+```
+
+После сборки скрипт сверяет подпись APK с ключом и печатает отпечаток сертификата.
 
 ## Устранение проблем со сборкой
 
