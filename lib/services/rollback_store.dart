@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/recording.dart';
 import 'app_settings.dart';
+import 'atomic_file.dart';
 import 'crash_log.dart';
 
 /// «Откат»: кольцевой буфер недавних треков на диске.
@@ -130,7 +131,10 @@ class RollbackStore extends ChangeNotifier {
     final f = _index;
     if (f == null) return;
     try {
-      await f.writeAsString(jsonEncode(_items.map((r) => r.toJson()).toList()));
+      await AtomicFile.write(
+        f,
+        jsonEncode(_items.map((r) => r.toJson()).toList()),
+      );
     } catch (e, st) {
       CrashLog.error(e, st, where: 'RollbackStore.save');
     }

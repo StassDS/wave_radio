@@ -23,8 +23,8 @@ class VisualizersPage extends StatelessWidget {
           child: SwitchListTile(
             title: const Text('Визуализатор на фоне'),
             subtitle: const Text(
-              'Анимация за интерфейсом реагирует на громкость эфира. '
-              'Если уровень получить не удалось, рисуется условное движение.',
+              'Анимация за интерфейсом, пока играет музыка. '
+              'Движение условное: с громкостью эфира оно не связано.',
             ),
             value: s.visualizerEnabled,
             onChanged: s.setVisualizerEnabled,

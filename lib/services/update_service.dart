@@ -94,11 +94,11 @@ class UpdateService {
       String? url, name, api;
       for (final a in (j['assets'] as List? ?? const [])) {
         final n = (a['name'] ?? '').toString();
-        if (_matches(n)) {
+        // среди нескольких APK универсальный подходит любому телефону
+        if (_matches(n) && (name == null || n.endsWith('-android.apk'))) {
           url = a['browser_download_url']?.toString();
           name = n;
           api = a['url']?.toString();
-          break;
         }
       }
       return UpdateInfo(
@@ -140,7 +140,8 @@ class UpdateService {
     if (url == null) throw 'В релизе нет файла для этой системы';
 
     final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/wave_update_${info.assetName}');
+    final file = File(
+        '${dir.path}${Platform.pathSeparator}wave_update_${info.assetName}');
     final priv = token.trim().isNotEmpty && info.apiAssetUrl != null;
     await _download(
       priv ? info.apiAssetUrl! : url,
@@ -174,12 +175,14 @@ class UpdateService {
       final exe = Platform.resolvedExecutable;
       final appDir = File(exe).parent.path;
       final unpack = '${dir.path}\\wave_update_dir';
+      String psQuote(String s) => s.replaceAll("'", "''");
       final bat = File('${dir.path}\\wave_update.bat');
       await bat.writeAsString([
         '@echo off',
+        'chcp 65001 >nul', // пути с кириллицей: файл записан в UTF-8
         'ping -n 4 127.0.0.1 >nul',
         'rmdir /s /q "$unpack" 2>nul',
-        'powershell -NoProfile -Command "Expand-Archive -Force -LiteralPath \'${file.path}\' -DestinationPath \'$unpack\'"',
+        'powershell -NoProfile -Command "Expand-Archive -Force -LiteralPath \'${psQuote(file.path)}\' -DestinationPath \'${psQuote(unpack)}\'"',
         'xcopy /E /Y /Q "$unpack\\*" "$appDir\\" >nul',
         'start "" "$exe"',
         'rmdir /s /q "$unpack" 2>nul',

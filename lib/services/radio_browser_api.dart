@@ -10,9 +10,14 @@ class RadioBrowserApi {
   // Несколько зеркал: если одно не отвечает, пробуем следующее.
   static const _hosts = [
     'de1.api.radio-browser.info',
-    'nl1.api.radio-browser.info',
+    'de2.api.radio-browser.info',
+    'fi1.api.radio-browser.info',
     'at1.api.radio-browser.info',
+    'all.api.radio-browser.info',
   ];
+
+  /// Зеркало, ответившее последним: с него и начинаем.
+  int _good = 0;
 
   static const _headers = {'User-Agent': 'WaveRadio/0.1 (prototype)'};
 
@@ -35,7 +40,9 @@ class RadioBrowserApi {
     };
 
     Object? lastError;
-    for (final host in _hosts) {
+    for (var i = 0; i < _hosts.length; i++) {
+      final index = (_good + i) % _hosts.length;
+      final host = _hosts[index];
       try {
         final uri = Uri.https(host, '/json/stations/search', params);
         final res = await _client
@@ -46,6 +53,7 @@ class RadioBrowserApi {
         }
         final data = jsonDecode(utf8.decode(res.bodyBytes));
         if (data is! List) throw const FormatException('Неожиданный ответ');
+        _good = index;
         return data
             .whereType<Map<String, dynamic>>()
             .map(Station.fromRadioBrowser)
@@ -61,7 +69,7 @@ class RadioBrowserApi {
   /// Сообщаем базе о прослушивании (так формируется рейтинг популярности).
   void registerClick(String stationId) {
     if (stationId.isEmpty || stationId.startsWith('custom:')) return;
-    final uri = Uri.https(_hosts.first, '/json/url/$stationId');
+    final uri = Uri.https(_hosts[_good], '/json/url/$stationId');
     _client.get(uri, headers: _headers).catchError((_) => http.Response('', 500));
   }
 }

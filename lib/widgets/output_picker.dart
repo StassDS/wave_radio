@@ -27,7 +27,6 @@ class OutputChip extends StatelessWidget {
 
 /// Куда направить звук: это устройство, другое устройство «Волны» или Chromecast.
 Future<void> showOutputPicker(BuildContext context) {
-  final manager = context.read<DeviceManager>();
   final player = context.read<PlayerService>();
   player.cast.scan();
 

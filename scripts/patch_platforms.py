@@ -126,6 +126,18 @@ def patch_android() -> None:
     icon.parent.mkdir(parents=True, exist_ok=True)
     write(icon, STAT_ICON)
 
+    # Эти иконки упоминаются только строками в Dart. Без этого файла сжатие ресурсов
+    # в релизной сборке выбрасывает кнопки audio_service, плагин падает, и радио
+    # замолкает в фоне: нет ни уведомления, ни фонового сервиса.
+    keep = ROOT / "android/app/src/main/res/raw/keep.xml"
+    keep.parent.mkdir(parents=True, exist_ok=True)
+    write(
+        keep,
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources xmlns:tools="http://schemas.android.com/tools"\n'
+        '    tools:keep="@drawable/ic_stat_wave,@drawable/audio_service_*" />\n',
+    )
+
     # MainActivity должна наследоваться от AudioServiceActivity
     for activity in (ROOT / "android/app/src/main").rglob("MainActivity.kt"):
         code = read(activity)
@@ -350,6 +362,18 @@ def media_kit_root():
 def patch_windows() -> None:
     """audio_service_win использует /await; новые Visual Studio (STL1011)
     считают это ошибкой, пока не задан макрос подавления."""
+    # название и размер окна; \x-коды — чтобы не зависеть от кодировки MSVC
+    main_cpp = ROOT / "windows/runner/main.cpp"
+    if main_cpp.exists():
+        code = read(main_cpp)
+        new = code.replace(
+            'window.Create(L"wave_radio"',
+            'window.Create(L"\\x0412\\x043E\\x043B\\x043D\\x0430"',
+        ).replace("Win32Window::Size size(1280, 720);", "Win32Window::Size size(1000, 680);")
+        if new != code:
+            write(main_cpp, new)
+            print("Windows: main.cpp обновлён")
+
     cm = ROOT / "windows/CMakeLists.txt"
     if not cm.exists():
         return

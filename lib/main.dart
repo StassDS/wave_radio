@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'services/app_settings.dart';
+import 'services/audio_focus.dart';
 import 'services/audio_handler.dart';
 import 'services/cover_service.dart';
 import 'services/crash_log.dart';
@@ -30,9 +31,43 @@ Future<void> main() async {
   // Любая необработанная ошибка (в том числе из асинхронных колбэков плеера)
   // попадает в журнал и не роняет программу.
   await runZonedGuarded<Future<void>>(
-    _bootstrap,
+    () async {
+      try {
+        await _bootstrap();
+      } catch (e, st) {
+        // например, в Linux нет libmpv: лучше объяснить, чем показать пустое окно
+        CrashLog.error(e, st, where: 'запуск');
+        runApp(_StartupError(error: '$e'));
+      }
+    },
     (e, s) => CrashLog.error(e, s, where: 'zone'),
   );
+}
+
+class _StartupError extends StatelessWidget {
+  const _StartupError({required this.error});
+
+  final String error;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: SelectableText(
+                'Не удалось запустить «Волну».\n\n'
+                '${error.contains('libmpv') && Platform.isLinux ? 'Не загрузилась библиотека звука libmpv. '
+                    'Установите пакет mpv и запустите программу снова.\n\n' : ''}'
+                '$error',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 Future<void> _bootstrap() async {
@@ -62,6 +97,9 @@ Future<void> _bootstrap() async {
   final rollback = RollbackStore(settings);
   await rollback.load();
   final player = PlayerService(settings, CoverService(), recordings, rollback);
+
+  await AudioFocus(player).init();
+  await MiniWindow.onClose(player.shutdown);
 
   final discord = DiscordPresence(settings, player);
 

@@ -13,6 +13,7 @@ import 'crash_log.dart';
 import 'id3_tagger.dart';
 import 'recordings_store.dart';
 import 'rollback_store.dart';
+import 'stream_tap.dart';
 
 /// Текущий фрагмент записи.
 class _Segment {
@@ -41,31 +42,35 @@ class _Segment {
 
 /// Запись эфира с нарезкой по трекам.
 ///
-/// Поток пишет сам libmpv (`stream-record`). Когда станция присылает новое
+/// Поток пишет [StreamTap]. Когда станция присылает новое
 /// название трека, мы переключаем запись на новый файл, а прежний сохраняем:
 ///  * «полный» — начался и закончился на границах треков;
 ///  * «неполный» — запись включили/выключили посреди трека или поток оборвался;
 ///  * «без разделения» — станция не передаёт названий, записан весь поток.
 ///
-/// Точность границы — доли секунды: название приходит чуть позже первых пакетов
-/// нового трека, поэтому в конец предыдущего файла может попасть начало следующего.
+/// Граница настолько точна, насколько вовремя станция присылает название.
 class StreamRecorder {
   StreamRecorder({
     required this.store,
     required this.settings,
-    required this.setRecordFile,
     required this.audioExt,
     required this.recordDir,
     required this.rollback,
+    required this.entryFor,
     required this.onChanged,
-  });
+  }) {
+    tap.onTitle = (title) => _title(title, entryFor(title));
+  }
 
   final RecordingsStore store;
   final RollbackStore rollback;
   final AppSettings settings;
 
-  /// Включить запись в файл (пустая строка — остановить).
-  final Future<void> Function(String path) setRecordFile;
+  /// Собственное соединение со станцией, из которого пишется файл.
+  final StreamTap tap = StreamTap();
+
+  /// Трек из истории плеера по названию (там появляется обложка).
+  final TrackEntry? Function(String? title) entryFor;
 
   /// Расширение по реальному кодеку потока (mp3/aac/…), null — неизвестно.
   final Future<String?> Function() audioExt;
@@ -92,6 +97,13 @@ class StreamRecorder {
 
   _Segment? _seg;
   Future<void> _chain = Future<void>.value();
+  final Set<Future<void>> _finalizing = {};
+
+  /// Ждёт, пока все начатые сохранения закончатся (перед закрытием программы).
+  Future<void> idle() async {
+    await _chain;
+    await Future.wait(List.of(_finalizing));
+  }
 
   bool get hasSegment => _seg != null;
 
@@ -128,6 +140,7 @@ class StreamRecorder {
         try {
           await _begin(s, atBoundary: false, title: title, entry: entry);
         } catch (e) {
+          await tap.close();
           wanted = false;
           keep = false;
           startedAt = null;
@@ -147,17 +160,33 @@ class StreamRecorder {
     onChanged();
   }
 
-  /// Выключить сохранение в «Записи», оставив фоновую запись отката.
-  void endKeep() {
-    keep = false;
-    keepSince = null;
-    onChanged();
-  }
+  /// Пользователь остановил запись, но фоновая запись отката идёт дальше:
+  /// начатый трек сохраняем в «Записи», а буфер продолжаем новым фрагментом.
+  Future<void> endKeep() => _enqueue(() async {
+        if (!keep) return;
+        keep = false;
+        keepSince = null;
+        message = null;
+        onChanged();
+        final seg = _seg;
+        if (seg == null) return;
+        _seg = null;
+        final ended = DateTime.now();
+        try {
+          await _begin(seg.station,
+              atBoundary: false, title: seg.title, entry: seg.entry);
+        } catch (e, st) {
+          await _clear();
+          CrashLog.error(e, st, where: 'endKeep');
+        }
+        _finalize(seg, endedAt: ended, endedAtBoundary: false, keepIt: true);
+      });
 
   /// Пользователь остановил запись.
   Future<void> stop() => _enqueue(() async {
         wanted = false;
         final k = keep;
+        if (k) message = null;
         keep = false;
         keepSince = null;
         final seg = _seg;
@@ -191,15 +220,23 @@ class StreamRecorder {
           await _begin(s, atBoundary: false, title: title, entry: entry);
           if (keep) message = 'Идёт запись…';
         } catch (e) {
+          await tap.close();
           message = 'Не удалось продолжить запись: $e';
         }
         onChanged();
       });
 
   /// Станция прислала название трека.
+  ///
+  /// Плеер вызывает это для потоков, где названия не вшиты в сами байты
+  /// (Ogg, HLS); для остальных точнее название из [tap].
   void onTitle(String title, TrackEntry entry) {
+    if (!tap.hasTitles) unawaited(_title(title, entry));
+  }
+
+  Future<void> _title(String title, TrackEntry? entry) async {
     if (!wanted) return;
-    _enqueue(() async {
+    await _enqueue(() async {
       final seg = _seg;
       if (seg == null) return;
 
@@ -236,14 +273,15 @@ class StreamRecorder {
     String? title,
     TrackEntry? entry,
   }) async {
-    final ext = await audioExt() ?? _extFromStation(s);
+    if (!tap.connected) await tap.connect(s.url);
+    final ext = tap.ext ?? await audioExt() ?? _extFromStation(s);
     // при включённом откате фрагменты пишутся в буфер, оттуда же их забирает «Запись»
     final dir = settings.rollbackEnabled ? await rollback.directory() : await recordDir();
     // временное скрытое имя; настоящее появится при сохранении, когда будет
     // известно, полный фрагмент или нет
     final path = '${dir.path}${Platform.pathSeparator}'
         '.wave-rec-${DateTime.now().microsecondsSinceEpoch}.$ext';
-    await setRecordFile(path);
+    await tap.writeTo(path);
     _seg = _Segment(
       path: path,
       ext: ext,
@@ -255,11 +293,7 @@ class StreamRecorder {
     );
   }
 
-  Future<void> _clear() async {
-    try {
-      await setRecordFile('');
-    } catch (_) {}
-  }
+  Future<void> _clear() => tap.close();
 
   void _finalize(
     _Segment seg, {
@@ -267,7 +301,9 @@ class StreamRecorder {
     required bool endedAtBoundary,
     required bool keepIt,
   }) {
-    unawaited(_finalizeAsync(seg, endedAt, endedAtBoundary, keepIt));
+    final job = _finalizeAsync(seg, endedAt, endedAtBoundary, keepIt);
+    _finalizing.add(job);
+    job.whenComplete(() => _finalizing.remove(job));
   }
 
   Future<void> _finalizeAsync(
@@ -277,13 +313,10 @@ class StreamRecorder {
     bool keepIt,
   ) async {
     try {
-      // libmpv закрывает файл в своём потоке — даём ему время
-      await Future<void>.delayed(const Duration(milliseconds: 900));
-
       final file = File(seg.path);
       if (!await file.exists()) {
         CrashLog.write('запись: файл ${seg.path} не создан');
-        message = 'Запись не создалась: этот формат потока не поддерживает запись';
+        message = 'Запись не создалась: проверьте папку для записей';
         onChanged();
         return;
       }
@@ -299,16 +332,22 @@ class StreamRecorder {
         status = RecStatus.partial;
       }
 
-      CrashLog.write('запись: фрагмент ${seg.ext} ${seconds}с ${size}Б '
+      CrashLog.write('запись: фрагмент ${seg.ext} $seconds с $size Б '
           'статус=${status.name} keep=$keepIt откат=${settings.rollbackEnabled}');
       final tooShort = seconds < minSeconds || size < 4096;
       if (tooShort) {
         await _tryDelete(file);
+        if (keepIt && !keep) {
+          message = 'Фрагмент короче $minSeconds секунд не сохранён';
+          onChanged();
+        }
         return;
       }
 
       final fullTitle = seg.title;
-      final coverUrl = settings.coverArt ? seg.entry?.coverUrl : null;
+      final coverUrl = settings.coverArt
+          ? (seg.entry ?? entryFor(fullTitle))?.coverUrl
+          : null;
 
       // откат: трек уходит в буфер, пока пользователь не нажал «Запись»
       if (settings.rollbackEnabled && !keepIt) {
@@ -338,6 +377,10 @@ class StreamRecorder {
 
       if (status == RecStatus.partial && !settings.saveIncomplete) {
         await _tryDelete(file);
+        if (!keep) {
+          message = 'Неполный трек не сохранён (так задано в настройках)';
+          onChanged();
+        }
         return;
       }
 
@@ -561,7 +604,7 @@ class StreamRecorder {
     return path;
   }
 
-  /// На Windows файл может быть ещё занят mpv — несколько попыток.
+  /// На Windows файл может быть ненадолго занят (антивирус) — несколько попыток.
   static Future<void> _rename(File file, String to) async {
     for (var attempt = 0; attempt < 6; attempt++) {
       try {

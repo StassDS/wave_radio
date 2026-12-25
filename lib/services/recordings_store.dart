@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/recording.dart';
+import 'atomic_file.dart';
 import 'crash_log.dart';
 
 /// Список сохранённых записей (recordings.json в папке данных приложения).
@@ -18,6 +19,11 @@ class RecordingsStore extends ChangeNotifier {
 
   /// Вызывается, когда появилась новая запись у пользователя (не при синхронизации).
   VoidCallback? onLocalChange;
+
+  /// Записи, удалённые здесь: синхронизация не должна скачивать их снова.
+  final Set<String> _removed = {};
+  File? _removedFile;
+  bool wasRemoved(String id) => _removed.contains(id);
 
   Recording? byId(String id) {
     for (final r in _items) {
@@ -47,6 +53,16 @@ class RecordingsStore extends ChangeNotifier {
       if (!await covers.exists()) await covers.create(recursive: true);
       _coverDirPath = covers.path;
 
+      _removedFile = File('${base.path}${sep}recordings_removed.json');
+      if (await _removedFile!.exists()) {
+        try {
+          final ids = jsonDecode(await _removedFile!.readAsString());
+          if (ids is List) _removed.addAll(ids.map((e) => e.toString()));
+        } catch (e) {
+          CrashLog.write('recordings_removed.json не прочитан: $e');
+        }
+      }
+
       if (await _file!.exists()) {
         final data = jsonDecode(await _file!.readAsString());
         if (data is List) {
@@ -74,6 +90,7 @@ class RecordingsStore extends ChangeNotifier {
   /// Удаляет запись из списка и файл (и обложку) с диска.
   Future<void> remove(Recording r) async {
     _items.removeWhere((e) => e.id == r.id);
+    _removed.add(r.id);
     notifyListeners();
     for (final p in [r.path, r.coverPath]) {
       if (p == null || p.isEmpty) continue;
@@ -85,13 +102,20 @@ class RecordingsStore extends ChangeNotifier {
       }
     }
     await _save();
+    try {
+      final rf = _removedFile;
+      if (rf != null) await AtomicFile.write(rf, jsonEncode(_removed.toList()));
+    } catch (e, st) {
+      CrashLog.error(e, st, where: 'RecordingsStore.removed');
+    }
   }
 
   Future<void> _save() async {
     final f = _file;
     if (f == null) return;
     try {
-      await f.writeAsString(
+      await AtomicFile.write(
+        f,
         const JsonEncoder.withIndent('  ').convert(
           _items.map((r) => r.toJson()).toList(),
         ),

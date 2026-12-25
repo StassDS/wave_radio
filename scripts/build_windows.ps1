@@ -1,4 +1,4 @@
-# Собирает переносимую (portable) версию для Windows без установки:
+﻿# Собирает переносимую (portable) версию для Windows без установки:
 # dist\WaveRadio-<версия>-windows-portable.zip
 # Распакуйте архив куда угодно и запустите wave_radio.exe.
 #
@@ -11,14 +11,29 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
     throw 'Flutter не найден в PATH'
 }
+# Внешние команды не прерывают скрипт сами: без проверки в архив попала бы
+# прошлая сборка.
+function Assert-Ok([string]$What) {
+    if ($LASTEXITCODE -ne 0) { throw "$What — ошибка (код $LASTEXITCODE)" }
+}
+$python = 'python', 'python3', 'py' |
+    Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+if (-not $python) { throw 'Нужен Python 3 (для scripts/patch_platforms.py)' }
+
 if (-not (Test-Path 'windows')) {
     flutter create --project-name wave_radio --org com.example --platforms=windows .
+    Assert-Ok 'flutter create'
+    Remove-Item 'test\widget_test.dart' -ErrorAction SilentlyContinue
 }
 
 $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
 
 flutter pub get
+Assert-Ok 'flutter pub get'
+& $python scripts\patch_platforms.py
+Assert-Ok 'patch_platforms.py'
 flutter build windows --release
+Assert-Ok 'flutter build'
 
 $release = Get-ChildItem -Path 'build\windows' -Recurse -Directory -Filter 'Release' |
     Where-Object { Test-Path (Join-Path $_.FullName 'wave_radio.exe') } |

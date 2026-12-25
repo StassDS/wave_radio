@@ -10,7 +10,8 @@ dist/
 /android/
 /linux/
 /windows/
-/test/
+/test/widget_test.dart
+__pycache__/
 pubspec.lock
 *.log
 build.log

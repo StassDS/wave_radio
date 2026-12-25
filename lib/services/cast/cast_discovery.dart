@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:multicast_dns/multicast_dns.dart';
 
@@ -28,7 +29,10 @@ class CastDiscovery {
     final client = MDnsClient();
     final out = <String, CastDevice>{};
     try {
-      await client.start();
+      await client.start(
+        interfacesFactory: usableInterfaces,
+        onError: (Object e) => CrashLog.write('cast: сеть: $e'),
+      );
       final names = <String>{};
       await for (final PtrResourceRecord ptr in client.lookup<PtrResourceRecord>(
         ResourceRecordQuery.serverPointer('_googlecast._tcp.local'),
@@ -51,6 +55,37 @@ class CastDiscovery {
     }
     final list = out.values.toList()..sort((a, b) => a.name.compareTo(b.name));
     return list;
+  }
+
+  /// Адаптеры, на которых работает групповая рассылка. На Windows отключённый
+  /// адаптер (Bluetooth, выключенный Wi-Fi) отвечает ошибкой, и без этой
+  /// проверки из-за него срывался бы весь поиск.
+  static Future<Iterable<NetworkInterface>> usableInterfaces(
+    InternetAddressType type,
+  ) async {
+    final all = await NetworkInterface.list(includeLinkLocal: true, type: type);
+    if (all.isEmpty) return all;
+    final probe = await RawDatagramSocket.bind(
+      type == InternetAddressType.IPv6
+          ? InternetAddress.anyIPv6
+          : InternetAddress.anyIPv4,
+      0,
+    );
+    final group = InternetAddress(
+      type == InternetAddressType.IPv6 ? 'ff02::fb' : '224.0.0.251',
+    );
+    final ok = <NetworkInterface>[];
+    try {
+      for (final i in all) {
+        try {
+          probe.joinMulticast(group, i);
+          ok.add(i);
+        } catch (_) {}
+      }
+    } finally {
+      probe.close();
+    }
+    return ok;
   }
 
   static Future<CastDevice?> _resolve(MDnsClient client, String domain) async {

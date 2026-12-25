@@ -12,11 +12,28 @@ class WaveAudioHandler extends BaseAudioHandler {
   WaveAudioHandler(this._player) {
     _player.addListener(_sync);
     // Раз в минуту обновляем подпись «Слушаете: …» (позицию системы считают сами).
-    _tick = Timer.periodic(const Duration(minutes: 1), (_) => _refreshItem());
+    Timer.periodic(const Duration(minutes: 1), (_) => _refreshItem());
+    // Системная полоса перемотки сама считает время от последней точки: после
+    // перемотки и когда стала известна длительность, точку надо обновить.
+    _player.duration.addListener(_sync);
+    _player.position.addListener(_onPosition);
     _sync();
   }
 
-  Timer? _tick;
+  Duration _sentPosition = Duration.zero;
+  DateTime _sentAt = DateTime.now();
+
+  void _onPosition() {
+    if (!_player.isLocal) return;
+    final expected = _player.playing
+        ? _sentPosition + DateTime.now().difference(_sentAt)
+        : _sentPosition;
+    if ((_player.position.value - expected).abs() > const Duration(seconds: 2)) {
+      _stateKey = null;
+      _sync();
+    }
+  }
+
   String? _stationId;
   Duration _acc = Duration.zero;
   DateTime? _since;
@@ -74,7 +91,7 @@ class WaveAudioHandler extends BaseAudioHandler {
 
     final minutes = listened.inMinutes;
     final itemKey =
-        '${s.id}|${_player.nowPlaying}|${_player.coverUrl}|${_player.isLocal ? 0 : minutes}';
+        '${s.id}|${_player.nowPlaying}|${_player.coverUrl}|${_player.isLocal ? _player.duration.value.inSeconds : minutes}';
     if (itemKey != _itemKey) {
       _itemKey = itemKey;
       final art = _player.coverUrl ?? (s.favicon.isEmpty ? null : s.favicon);
@@ -105,21 +122,24 @@ class WaveAudioHandler extends BaseAudioHandler {
     final stateKey = '$active|$buffering|${_player.playing}|$_stationId';
     if (stateKey != _stateKey) {
       _stateKey = stateKey;
+      _sentPosition = _player.isLocal ? _player.position.value : listened;
+      _sentAt = DateTime.now();
       playbackState.add(
         PlaybackState(
           controls: [
             active ? MediaControl.pause : MediaControl.play,
             MediaControl.stop,
           ],
+          systemActions:
+              _player.isLocal ? const {MediaAction.seek} : const <MediaAction>{},
           androidCompactActionIndices: const [0],
           processingState: buffering
               ? AudioProcessingState.buffering
               : AudioProcessingState.ready,
           playing: _player.playing,
           // клиенты (MPRIS, Windows, Android) сами двигают позицию от этой точки
-          updatePosition:
-              _player.isLocal ? _player.position.value : listened,
-          updateTime: DateTime.now(),
+          updatePosition: _sentPosition,
+          updateTime: _sentAt,
           speed: 1.0,
         ),
       );

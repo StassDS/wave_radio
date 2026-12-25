@@ -14,6 +14,7 @@ import 'cast/cast_controller.dart';
 import 'cast/cast_discovery.dart';
 import 'cover_service.dart';
 import 'crash_log.dart';
+import 'icy_text.dart';
 import 'notification_permission.dart';
 import 'recordings_store.dart';
 import 'rollback_store.dart';
@@ -29,13 +30,9 @@ class PlayerService extends ChangeNotifier {
 
     _subs.addAll([
       _player.stream.playing.listen(_onPlaying),
-      _player.stream.buffering.listen((v) {
-        if (cast.connected) return;
-        buffering = v;
-        notifyListeners();
-      }),
+      _player.stream.buffering.listen(_onBuffering),
       _player.stream.volume.listen((v) {
-        if (cast.connected) return;
+        if (cast.connected || _ducked) return;
         volume = v;
         notifyListeners();
       }),
@@ -43,7 +40,10 @@ class PlayerService extends ChangeNotifier {
       _player.stream.completed.listen((v) {
         // у плейлистов (.m3u/.pls) «завершено» приходит при раскрытии списка,
         // до начала звука — это не обрыв, переподключаться не нужно
-        if (v && !isLocal && _sessionPlayed) _maybeReconnect();
+        if (v && !isLocal && !cast.connected && _sessionPlayed) {
+          _sessionPlayed = false;
+          _maybeReconnect();
+        }
       }),
       // сообщения libmpv (предупреждения и ошибки) — в журнал
       _player.stream.log.listen(
@@ -52,7 +52,11 @@ class PlayerService extends ChangeNotifier {
       // положение и длительность нужны только для сохранённых записей;
       // они в отдельных ValueNotifier, чтобы не перерисовывать всё приложение
       _player.stream.position.listen((d) {
-        if (isLocal) position.value = d;
+        if (isLocal) {
+          position.value = d;
+        } else if (d > Duration.zero && _opened && ++_positionTicks >= 2) {
+          _onAudible();
+        }
       }),
       _player.stream.duration.listen((d) {
         if (isLocal && d > Duration.zero) duration.value = d;
@@ -62,11 +66,15 @@ class PlayerService extends ChangeNotifier {
     _prevCover = settings.coverArt;
     _rollbackWasOn = settings.rollbackEnabled;
     _visWasOn = settings.visualizerEnabled;
+    _normalizeWas = settings.normalizeVolume;
     _startLevels();
     settings.addListener(_onSettingsChanged);
     cast.addListener(_onCast);
     _observeMetadata();
+    _probed = _probeNormalize();
   }
+
+  late final Future<void> _probed;
 
   final AppSettings settings;
   final CoverService _covers;
@@ -75,6 +83,7 @@ class PlayerService extends ChangeNotifier {
   Timer? _rollbackTimer;
   bool _rollbackWasOn = false;
   bool _visWasOn = false;
+  bool _normalizeWas = false;
 
   /// Вывод звука на Chromecast / колонки Google Cast.
   final CastController cast = CastController();
@@ -86,15 +95,21 @@ class PlayerService extends ChangeNotifier {
   late final StreamRecorder recorder = StreamRecorder(
     store: recordings,
     settings: settings,
-    setRecordFile: _setRecordFile,
     audioExt: _audioExt,
     recordDir: recordDirectory,
     rollback: rollback,
+    entryFor: _entryFor,
     onChanged: () {
       _updateTicker();
       notifyListeners();
     },
   );
+
+  @visibleForTesting
+  NativePlayer? get debugNativePlayer {
+    final p = _player.platform;
+    return p is NativePlayer ? p : null;
+  }
 
   // --- состояние, которое читает интерфейс ---
   Station? current;
@@ -164,9 +179,27 @@ class PlayerService extends ChangeNotifier {
   bool _wantPlaying = false;
   int _reconnectAttempt = 0;
   Timer? _reconnectTimer;
+
+  /// Срабатывает, если звука нет слишком долго (сервер молчит или поток завис).
+  Timer? _watchdog;
+  static const _silenceLimit = Duration(seconds: 25);
+
+  /// media_kit сообщает «играет» сразу при открытии, ещё до соединения.
+  bool _engineOn = false;
+
+  /// Новый поток открыт. Первое событие положения после этого может ещё
+  /// относиться к предыдущей станции, поэтому ждём второе.
+  bool _opened = false;
+  int _positionTicks = 0;
+
+  /// Станция хотя бы раз зазвучала после того, как её включили.
+  bool _everPlayed = false;
+  bool _ducked = false;
   Timer? _ticker;
   int _coverToken = 0;
   bool _prevCover = true;
+
+  /// Текущее соединение дало звук (а не только открывается).
   bool _sessionPlayed = false;
   int _openToken = 0;
   Future<void> _openChain = Future<void>.value();
@@ -178,16 +211,33 @@ class PlayerService extends ChangeNotifier {
   /// измеритель уровня astats с меткой wvis.
   String _afChain() {
     final parts = <String>[
-      if (settings.normalizeVolume) 'loudnorm=I=-16:LRA=11:TP=-1.5',
+      if (settings.normalizeVolume && normalizeSupported) 'loudnorm=I=-16:LRA=11:TP=-1.5',
     ];
     return parts.join(',');
+  }
+
+  /// Умеет ли libmpv выравнивать громкость. В библиотеках media_kit для Windows
+  /// и Android фильтра loudnorm нет, в системном libmpv на Linux он есть.
+  bool normalizeSupported = true;
+
+  Future<void> _probeNormalize() async {
+    final p = _player.platform;
+    if (p is! NativePlayer) return;
+    try {
+      await p.setProperty('af', 'loudnorm');
+      normalizeSupported = (await p.getProperty('af')).contains('loudnorm');
+      await p.setProperty('af', '');
+    } catch (e) {
+      normalizeSupported = false;
+      CrashLog.write('loudnorm: $e');
+    }
+    notifyListeners();
   }
 
   /// Громкость эфира 0…1 для визуализатора и признак, что она настоящая.
   final ValueNotifier<double> level = ValueNotifier(0);
   bool levelIsReal = false;
   Timer? _levelTimer;
-  int _levelMisses = 0;
 
   void _startLevels() {
     _levelTimer?.cancel();
@@ -195,16 +245,14 @@ class PlayerService extends ChangeNotifier {
       level.value = 0;
       return;
     }
-    _levelTimer = Timer.periodic(const Duration(milliseconds: 70), (_) async {
+    _levelTimer = Timer.periodic(const Duration(milliseconds: 70), (_) {
       if (!playing) {
         level.value *= 0.8;
         return;
       }
-      {
-        // настоящий уровень из libmpv ронял приложение, поэтому движение условное
-        final t = DateTime.now().millisecondsSinceEpoch / 1000.0;
-        level.value = 0.45 + 0.25 * math.sin(t * 2.1) + 0.15 * math.sin(t * 5.3);
-      }
+      // настоящий уровень из libmpv ронял приложение, поэтому движение условное
+      final t = DateTime.now().millisecondsSinceEpoch / 1000.0;
+      level.value = 0.45 + 0.25 * math.sin(t * 2.1) + 0.15 * math.sin(t * 5.3);
     });
   }
 
@@ -224,7 +272,9 @@ class PlayerService extends ChangeNotifier {
     coverUrl = null;
     error = null;
     reconnecting = false;
+    playing = false;
     _sessionPlayed = false;
+    _everPlayed = false;
     _wantPlaying = true;
     _reconnectAttempt = 0;
     _reconnectTimer?.cancel();
@@ -234,7 +284,6 @@ class PlayerService extends ChangeNotifier {
       return;
     }
     await _open(station);
-    _scheduleRollback();
   }
 
   /// Открытия выполняются строго по очереди: libmpv нельзя просить открыть
@@ -242,8 +291,12 @@ class PlayerService extends ChangeNotifier {
   /// запросили другую станцию, устаревший запрос пропускается.
   Future<void> _open(Station s) {
     final token = ++_openToken;
+    _opened = false;
+    _sessionPlayed = false;
+    playing = false;
     buffering = true;
     error = null;
+    _armWatchdog();
     notifyListeners();
     _openChain = _openChain.then((_) async {
       if (token != _openToken) return;
@@ -256,6 +309,9 @@ class PlayerService extends ChangeNotifier {
         await _player.open(
           Media(s.url, httpHeaders: const {'User-Agent': 'WaveRadio/0.3'}),
         );
+        if (token != _openToken) return;
+        _positionTicks = 0;
+        _opened = true;
       } catch (e, st) {
         CrashLog.error(e, st, where: 'open ${s.name}');
         if (token != _openToken) return;
@@ -299,12 +355,17 @@ class PlayerService extends ChangeNotifier {
     }
 
     if (isActive) {
-      _openToken++;
+      final token = ++_openToken;
       _wantPlaying = false;
-      _reconnectTimer?.cancel();
+      _cancelTimers();
       reconnecting = false;
       await _stopRecorderFully();
-      await _player.pause();
+      // пока сохранялась запись, могли включить другую станцию
+      if (token != _openToken) return;
+      // именно stop, а не pause: иначе libmpv продолжает качать поток
+      await _player.stop();
+      if (token != _openToken) return;
+      playing = false;
       buffering = false;
       notifyListeners();
     } else {
@@ -313,13 +374,16 @@ class PlayerService extends ChangeNotifier {
   }
 
   Future<void> stop() async {
-    _openToken++;
+    final token = ++_openToken;
     _wantPlaying = false;
-    _reconnectTimer?.cancel();
+    _cancelTimers();
     reconnecting = false;
     await _stopRecorderFully();
+    if (token != _openToken) return;
     if (cast.connected) cast.stopMedia();
     await _player.stop();
+    if (token != _openToken) return;
+    playing = false;
     current = null;
     currentRecording = null;
     isLocal = false;
@@ -332,15 +396,23 @@ class PlayerService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Временно приглушает звук (навигатор, уведомление), не меняя настройку.
+  void setDucked(bool on) {
+    if (_ducked == on || (on && cast.connected)) return;
+    _ducked = on;
+    _player.setVolume(on ? settings.volume * 0.3 : settings.volume);
+  }
+
   Future<void> setVolume(double v) {
     final value = v.clamp(0.0, 100.0).toDouble();
-    settings.saveVolume(value);
     if (cast.connected) {
       cast.setVolume(value / 100);
       volume = value;
       notifyListeners();
       return Future<void>.value();
     }
+    _ducked = false;
+    settings.saveVolume(value);
     return _player.setVolume(value);
   }
 
@@ -362,8 +434,8 @@ class PlayerService extends ChangeNotifier {
   Future<void> playRecording(Recording r) async {
     await _stopRecorderFully();
     if (cast.connected) await stopCasting(resumeLocal: false);
-    _openToken++; // отменяем ожидающие открытия потоков
-    _reconnectTimer?.cancel();
+    final token = ++_openToken; // отменяем ожидающие открытия потоков
+    _cancelTimers();
     _wantPlaying = false;
     reconnecting = false;
     isLocal = true;
@@ -385,6 +457,7 @@ class PlayerService extends ChangeNotifier {
       await _player.open(Media(r.path));
     } catch (e, st) {
       CrashLog.error(e, st, where: 'playRecording');
+      if (token != _openToken) return;
       error = e.toString();
       buffering = false;
       notifyListeners();
@@ -414,7 +487,7 @@ class PlayerService extends ChangeNotifier {
     final s = current;
     final wasRadio = s != null && !isLocal && isActive;
     _openToken++;
-    _reconnectTimer?.cancel();
+    _cancelTimers();
     reconnecting = false;
     await _stopRecorderFully();
     try {
@@ -443,6 +516,7 @@ class PlayerService extends ChangeNotifier {
     final was = isActive && !isLocal;
     _castWas = false;
     await cast.disconnect(stopApp: true);
+    volume = settings.volume; // у Chromecast была своя громкость
     playing = false;
     buffering = false;
     notifyListeners();
@@ -471,10 +545,12 @@ class PlayerService extends ChangeNotifier {
       if (_castWas) {
         // связь с устройством потеряна
         _castWas = false;
+        volume = settings.volume;
         playing = false;
         buffering = false;
-        notifyListeners();
       }
+      // список найденных устройств и ход поиска тоже показываются через плеер
+      notifyListeners();
       return;
     }
     switch (cast.playerState) {
@@ -503,45 +579,126 @@ class PlayerService extends ChangeNotifier {
   // Автопереподключение
   // ------------------------------------------------------------------
 
+  void _cancelTimers() {
+    _reconnectTimer?.cancel();
+    _watchdog?.cancel();
+  }
+
+  void _armWatchdog() {
+    _watchdog?.cancel();
+    if (!_wantPlaying) return;
+    final token = _openToken;
+    _watchdog = Timer(_silenceLimit, () {
+      if (!_wantPlaying || isLocal || cast.connected || token != _openToken) return;
+      CrashLog.write('нет звука ${_silenceLimit.inSeconds} с: ${current?.name}');
+      _fail('Станция не отвечает');
+    });
+  }
+
   void _onPlaying(bool v) {
     if (cast.connected) return; // звук идёт на другом устройстве
-    playing = v;
-    if (v) {
-      _sessionPlayed = true;
-      _reconnectAttempt = 0;
-      reconnecting = false;
-      _reconnectTimer?.cancel();
-      // поток вернулся после обрыва — продолжаем запись новым фрагментом
-      final s = current;
-      if (!isLocal && s != null && recorder.wanted && !recorder.hasSegment) {
-        recorder.resume(s, title: nowPlaying, entry: _entryFor(nowPlaying));
-      }
-      _scheduleRollback();
+    _engineOn = v;
+    if (isLocal) {
+      playing = v;
+      if (v) error = null;
+    } else if (!v) {
+      playing = false;
     }
+    // «играет» для радио выставляет _onAudible, когда действительно пошёл звук
+    notifyListeners();
+  }
+
+  void _onBuffering(bool v) {
+    if (cast.connected) return;
+    if (isLocal) {
+      buffering = v;
+    } else {
+      // пока звук не пошёл, это всё ещё подключение
+      buffering = _wantPlaying && !reconnecting && (v || !_sessionPlayed);
+      if (_sessionPlayed) {
+        if (v) {
+          _armWatchdog();
+        } else {
+          _watchdog?.cancel();
+        }
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Пошёл звук радиостанции.
+  void _onAudible() {
+    if (_sessionPlayed || isLocal || cast.connected) return;
+    if (!_wantPlaying || !_engineOn) return;
+    _sessionPlayed = true;
+    _everPlayed = true;
+    _reconnectAttempt = 0;
+    _cancelTimers();
+    reconnecting = false;
+    playing = true;
+    buffering = false;
+    error = null;
+    // поток вернулся после обрыва — продолжаем запись новым фрагментом
+    final s = current;
+    if (s != null && recorder.wanted && !recorder.hasSegment) {
+      recorder.resume(s, title: nowPlaying, entry: _entryFor(nowPlaying));
+    }
+    _scheduleRollback();
     notifyListeners();
   }
 
   void _onError(String e) {
     if (e.isEmpty || cast.connected) return;
+    if (!isLocal) {
+      // После stop() приходят запоздалые ошибки прежнего потока.
+      if (!_wantPlaying) return;
+      // Битый кадр посреди эфира — не обрыв: настоящий обрыв даст completed
+      // или тишину, за которой следит _watchdog.
+      if (_sessionPlayed ||
+          e.startsWith('Error decoding') ||
+          e.startsWith('Option ')) {
+        return;
+      }
+      _fail(e);
+      return;
+    }
     error = e;
     buffering = false;
     notifyListeners();
-    if (isLocal) return;
+  }
+
+  void _fail(String e) {
+    error = e;
+    playing = false;
+    buffering = false;
+    _sessionPlayed = false;
+    notifyListeners();
     if (recorder.wanted) recorder.suspend();
     _maybeReconnect();
   }
 
   void _maybeReconnect() {
     final s = current;
-    if (isLocal || !_wantPlaying || s == null || !settings.autoReconnect) return;
+    if (isLocal || !_wantPlaying || s == null) return;
     if (_reconnectTimer?.isActive ?? false) return;
-    if (_reconnectAttempt >= _backoff.length) {
+    _watchdog?.cancel();
+    if (recorder.wanted) recorder.suspend();
+    playing = false;
+    buffering = false;
+    // Станция, которая уже играла, могла пропасть из-за сети: пробуем дальше
+    // раз в минуту. Ни разу не ответившую после всех попыток бросаем.
+    final giveUp = _reconnectAttempt >= _backoff.length && !_everPlayed;
+    if (!settings.autoReconnect || giveUp) {
       reconnecting = false;
+      _wantPlaying = false;
+      error ??= 'Поток прервался';
+      unawaited(_stopRecorderFully());
+      unawaited(_player.stop());
       notifyListeners();
       return;
     }
-    if (recorder.wanted) recorder.suspend();
-    final delay = _backoff[_reconnectAttempt++];
+    final delay = _backoff[math.min(_reconnectAttempt, _backoff.length - 1)];
+    _reconnectAttempt++;
     reconnecting = true;
     notifyListeners();
     _reconnectTimer = Timer(Duration(seconds: delay), () {
@@ -560,6 +717,7 @@ class PlayerService extends ChangeNotifier {
   Future<void> _applyAudioOptions() async {
     final p = _player.platform;
     if (p is! NativePlayer) return;
+    await _probed;
     try {
       if (_appliedBuffer != settings.bufferMode) {
         final secs = switch (settings.bufferMode) {
@@ -584,7 +742,6 @@ class PlayerService extends ChangeNotifier {
   void _onSettingsChanged() {
     if (_visWasOn != settings.visualizerEnabled) {
       _visWasOn = settings.visualizerEnabled;
-      _levelMisses = 0;
       levelIsReal = false;
       _startLevels();
     }
@@ -595,6 +752,10 @@ class PlayerService extends ChangeNotifier {
       } else if (recorder.wanted && !recorder.keep) {
         unawaited(recorder.stop());
       }
+    }
+    if (_normalizeWas != settings.normalizeVolume) {
+      _normalizeWas = settings.normalizeVolume;
+      if (!cast.connected) unawaited(_applyAudioOptions());
     }
     unawaited(rollback.trim());
     if (_prevCover != settings.coverArt) {
@@ -628,8 +789,9 @@ class PlayerService extends ChangeNotifier {
       await platform.observeProperty('metadata', (_) async {
         if (isLocal) return;
         try {
-          final title =
-              (await platform.getProperty('metadata/by-key/icy-title')).trim();
+          final title = fixIcyEncoding(
+            await platform.getProperty('metadata/by-key/icy-title'),
+          ).trim();
           if (title.isEmpty || title == nowPlaying) return;
           nowPlaying = title;
           coverUrl = null;
@@ -761,7 +923,7 @@ class PlayerService extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (isLocal || s == null || !isActive) {
+    if (isLocal || s == null || !playing) {
       recorder.message = 'Сначала включите станцию';
       notifyListeners();
       return;
@@ -782,7 +944,7 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> stopRecording() async {
     if (settings.rollbackEnabled && recorder.wanted) {
-      recorder.endKeep(); // откат продолжает писать в буфер
+      await recorder.endKeep(); // откат продолжает писать в буфер
     } else {
       await recorder.stop();
     }
@@ -790,16 +952,7 @@ class PlayerService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _setRecordFile(String path) async {
-    final p = _player.platform;
-    if (p is! NativePlayer) {
-      throw UnsupportedError('запись недоступна на этой платформе');
-    }
-    await p.setProperty('stream-record', path);
-  }
-
-  /// Расширение файла определяет формат, в который mpv упакует пакеты, поэтому
-  /// берём его по реальному кодеку потока, а не по данным каталога.
+  /// Расширение файла берём по реальному кодеку потока, а не по данным каталога.
   Future<String?> _audioExt() async {
     final p = _player.platform;
     if (p is! NativePlayer) return null;
@@ -821,12 +974,22 @@ class PlayerService extends ChangeNotifier {
     return null;
   }
 
+  /// Закрытие программы: дописать и сохранить то, что сейчас записывается.
+  Future<void> shutdown() async {
+    _openToken++;
+    _wantPlaying = false;
+    _cancelTimers();
+    await settings.flush();
+    await _stopRecorderFully();
+    await recorder.idle();
+  }
+
   @override
   void dispose() {
     settings.removeListener(_onSettingsChanged);
     cast.removeListener(_onCast);
     cast.dispose();
-    _reconnectTimer?.cancel();
+    _cancelTimers();
     _rollbackTimer?.cancel();
     _levelTimer?.cancel();
     level.dispose();

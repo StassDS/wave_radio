@@ -206,20 +206,25 @@ class _RecordingTile extends StatelessWidget {
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: statusColor.withValues(alpha: 0.7),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
                             ),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            r.statusLabel,
-                            style: TextStyle(fontSize: 11, color: statusColor),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: statusColor.withValues(alpha: 0.7),
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              r.statusLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  TextStyle(fontSize: 11, color: statusColor),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),

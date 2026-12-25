@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -169,9 +170,21 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Громкость и последняя станция сохраняются без перерисовки интерфейса.
+  /// Ползунок присылает десятки значений в секунду — на диск идёт последнее.
   void saveVolume(double v) {
     volume = v;
-    _prefs.setDouble('volume', v);
+    _volumeTimer?.cancel();
+    _volumeTimer = Timer(const Duration(milliseconds: 400), flush);
+  }
+
+  Timer? _volumeTimer;
+
+  /// Записать отложенное (громкость) немедленно.
+  Future<void> flush() async {
+    if (_volumeTimer == null) return;
+    _volumeTimer!.cancel();
+    _volumeTimer = null;
+    await _prefs.setDouble('volume', volume);
   }
 
   void saveLastStation(Station s) {

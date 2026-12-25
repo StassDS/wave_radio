@@ -102,7 +102,8 @@ class DiscordPresence {
     if (Platform.isWindows) {
       for (var i = 0; i < 10; i++) {
         try {
-          _pipe = File('\\\\.\\pipe\\discord-ipc-$i').openSync(mode: FileMode.append);
+          // именно \\?\ : путь вида \\.\pipe Dart превращает в сетевой и не находит
+          _pipe = File('\\\\?\\pipe\\discord-ipc-$i').openSync(mode: FileMode.append);
           break;
         } catch (_) {}
       }
@@ -125,12 +126,13 @@ class DiscordPresence {
           final path = '$b/discord-ipc-$i';
           if (!File(path).existsSync()) continue;
           try {
-            _sock = await Socket.connect(
+            final sock = await Socket.connect(
               InternetAddress(path, type: InternetAddressType.unix),
               0,
               timeout: const Duration(seconds: 2),
             );
-            _sock!.listen((_) {}, onError: (_) => _drop(), onDone: _drop);
+            _sock = sock;
+            sock.listen((_) {}, onError: (_) => _drop(sock), onDone: () => _drop(sock));
             break outer;
           } catch (e) {
             last = e;
@@ -144,7 +146,8 @@ class DiscordPresence {
     await Future<void>.delayed(const Duration(milliseconds: 400));
   }
 
-  void _drop() {
+  void _drop(Socket old) {
+    if (!identical(_sock, old)) return; // закрылось прежнее соединение
     _sock = null;
     _lastSent = '';
     _connectedApp = '';

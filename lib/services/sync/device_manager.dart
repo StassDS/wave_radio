@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -69,7 +70,7 @@ class DeviceManager extends ChangeNotifier {
 
   final Map<String, RemoteLink> links = {};
   final List<(String, WebSocket)> _clients = []; // кто управляет этим устройством
-  final Set<String> _seenSigs = {};
+  final Map<String, int> _seenSigs = {}; // подпись → когда получена
   final Map<String, bool> syncing = {};
   final Map<String, String> lastSyncMessage = {};
 
@@ -311,8 +312,12 @@ class DeviceManager extends ChangeNotifier {
       body: body,
     );
     if (!constantTimeEquals(expect, sig)) return null;
-    if (!_seenSigs.add(sig)) return null; // повтор того же запроса
-    if (_seenSigs.length > 2000) _seenSigs.clear();
+    if (_seenSigs.containsKey(sig)) return null; // повтор того же запроса
+    _seenSigs[sig] = now;
+    // старые подписи можно забыть: их уже отсекает проверка времени выше
+    if (_seenSigs.length > 500) {
+      _seenSigs.removeWhere((_, t) => now - t > 300000);
+    }
     return dev;
   }
 
@@ -321,7 +326,7 @@ class DeviceManager extends ChangeNotifier {
       final code = pairingCode;
       final expires = _pairingExpires;
       if (code == null || expires == null || DateTime.now().isAfter(expires)) {
-        return _reply(req, 403, 'no pairing');
+        return await _reply(req, 403, 'no pairing');
       }
       final body = jsonDecode(utf8.decode(await _readBody(req))) as Map<String, dynamic>;
       final cid = (body['id'] ?? '').toString();
@@ -330,7 +335,7 @@ class DeviceManager extends ChangeNotifier {
       if (cid.isEmpty ||
           !constantTimeEquals(proofC, pairProofClient(code, cid, nonceC))) {
         if (++_pairFails >= 5) stopPairing(); // защита от перебора кода
-        return _reply(req, 403, 'bad code');
+        return await _reply(req, 403, 'bad code');
       }
       final nonceS = randomHex(16);
       registry.upsert(PairedDevice(
@@ -498,8 +503,8 @@ class DeviceManager extends ChangeNotifier {
             }
           } catch (_) {}
         },
-        onDone: () => _dropLink(d.id),
-        onError: (_) => _dropLink(d.id),
+        onDone: () => _dropLink(d.id, ws),
+        onError: (_) => _dropLink(d.id, ws),
       );
       notifyListeners();
       if (settings.syncAuto) unawaited(syncWith(d.id));
@@ -514,9 +519,10 @@ class DeviceManager extends ChangeNotifier {
     }
   }
 
-  void _dropLink(String id) {
+  /// [only] — закрылось именно это соединение; новое, открытое взамен, не трогаем.
+  void _dropLink(String id, [WebSocket? only]) {
     final l = links[id];
-    if (l == null) return;
+    if (l == null || (only != null && !identical(l.ws, only))) return;
     try {
       l.ws?.close();
     } catch (_) {}
@@ -627,7 +633,7 @@ class DeviceManager extends ChangeNotifier {
   }
 
   Future<void> syncAll() async {
-    for (final d in registry.paired) {
+    for (final d in List.of(registry.paired)) {
       if (links[d.id]?.online ?? false) await syncWith(d.id);
     }
   }
@@ -662,6 +668,7 @@ class DeviceManager extends ChangeNotifier {
           final file = (e['file'] ?? '').toString();
           final mtime = e['mtime'] is num ? (e['mtime'] as num).toInt() : 0;
           if (ThemeManager.safeThemeName(file) == null) continue;
+          if (themes.removedAfter(file, mtime)) continue; // здесь удалена позже
           if (local.containsKey(file) && local[file]! + 1000 >= mtime) continue;
           final tmp = File('${Directory.systemTemp.path}/wave_theme_${randomHex(4)}');
           try {
@@ -702,7 +709,9 @@ class DeviceManager extends ChangeNotifier {
       if (e is! Map) continue;
       final j = Map<String, dynamic>.from(e);
       final id = (j['id'] ?? '').toString();
-      if (id.isEmpty || recordings.byId(id) != null) continue;
+      if (id.isEmpty || recordings.byId(id) != null || recordings.wasRemoved(id)) {
+        continue;
+      }
       final size = j['size'] is num ? (j['size'] as num).toInt() : 0;
 
       var name = (j['file'] ?? 'record.mp3').toString().replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');

@@ -26,6 +26,8 @@ class SettingsPage extends StatelessWidget {
     final s = context.watch<AppSettings>();
     final themeName = context.watch<ThemeManager>().current.name;
     final player = context.read<PlayerService>();
+    final normalizeSupported =
+        context.select<PlayerService, bool>((p) => p.normalizeSupported);
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     Widget section(String title) => Padding(
@@ -72,9 +74,13 @@ class SettingsPage extends StatelessWidget {
               ),
               SwitchListTile(
                 title: const Text('Выравнивание громкости'),
-                subtitle: const Text('Одинаковая громкость у разных станций'),
-                value: s.normalizeVolume,
-                onChanged: s.setNormalizeVolume,
+                subtitle: Text(
+                  normalizeSupported
+                      ? 'Одинаковая громкость у разных станций'
+                      : 'Недоступно: в библиотеке звука для этой системы нет нужного фильтра',
+                ),
+                value: s.normalizeVolume && normalizeSupported,
+                onChanged: normalizeSupported ? s.setNormalizeVolume : null,
               ),
               SwitchListTile(
                 title: const Text('Продолжать с последней станции'),
@@ -140,7 +146,8 @@ class SettingsPage extends StatelessWidget {
                 subtitle: const Text(
                   'Пока играет станция, программа пишет эфир в буфер и режет '
                   'его по трекам. Любой недавний трек можно сохранить во '
-                  'вкладке «Откат», в том числе после перезапуска программы.',
+                  'вкладке «Откат», в том числе после перезапуска программы. '
+                  'Запись идёт отдельным соединением: трафик удваивается.',
                 ),
                 value: s.rollbackEnabled,
                 onChanged: s.setRollbackEnabled,

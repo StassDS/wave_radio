@@ -104,3 +104,12 @@ assets/icon/                иконка приложения
 scripts/                    патчи платформ и сборка AppImage / APK / Windows
 .github/workflows/          сборка всех платформ в GitHub Actions
 ```
+
+## Тесты
+
+`flutter test` проверяет плеер, запись, «Откат», разбор потоков и вёрстку экранов. Интернет не нужен:
+станцию изображает локальный сервер (`test/support/fake_radio.dart`), звук декодирует настоящий libmpv.
+
+- Windows: сначала соберите программу (`flutter build windows --release`), тесты возьмут её `libmpv-2.dll`.
+- Linux: нужен системный `libmpv.so.2`.
+- Другая библиотека: переменная `LIBMPV_PATH`. Если libmpv не найден, тесты плеера пропускаются.

@@ -146,7 +146,7 @@ class ThemeManager extends ChangeNotifier {
     try {
       final data = jsonDecode(text);
       if (data is! Map) return 'Ожидался JSON-объект { ... }';
-      return saveTheme(Map<String, dynamic>.from(data));
+      return await saveTheme(Map<String, dynamic>.from(data));
     } on FormatException catch (e) {
       return 'Некорректный JSON: ${e.message}';
     } catch (e) {
@@ -241,7 +241,27 @@ class ThemeManager extends ChangeNotifier {
     final dir = await _themesDirectory();
     final file = File('${dir.path}/${theme.id.substring(5)}');
     if (await file.exists()) await file.delete();
+    final removed = _removedThemes();
+    removed[theme.id.substring(5)] = DateTime.now().millisecondsSinceEpoch;
+    await _prefs.setString(_removedKey, jsonEncode(removed));
     await reload();
+  }
+
+  static const _removedKey = 'themes_removed';
+
+  Map<String, dynamic> _removedThemes() {
+    try {
+      final d = jsonDecode(_prefs.getString(_removedKey) ?? '{}');
+      if (d is Map) return Map<String, dynamic>.from(d);
+    } catch (_) {}
+    return {};
+  }
+
+  /// Тему удалили здесь позже, чем её изменили на другом устройстве:
+  /// синхронизация не должна её возвращать.
+  bool removedAfter(String fileName, int mtimeMs) {
+    final t = _removedThemes()[fileName];
+    return t is num && t >= mtimeMs;
   }
 
   Future<void> copyToClipboard(WaveTheme theme) => Clipboard.setData(

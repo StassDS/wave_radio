@@ -44,7 +44,9 @@ class LanDiscovery extends ChangeNotifier {
         reusePort: !Platform.isWindows,
       );
       _sock!.broadcastEnabled = true;
-      _sock!.listen(_onEvent);
+      // Нет сети или Android закрыл её в фоне: ошибка отправки приходит сюда
+      // каждые несколько секунд, это не сбой программы.
+      _sock!.listen(_onEvent, onError: (_) {});
     } catch (e) {
       CrashLog.write('обнаружение устройств: не открыт UDP $kBeaconPort: $e');
       return;

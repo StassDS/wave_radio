@@ -19,9 +19,12 @@ class ThemesPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        Row(
+        // на узком экране кнопки переносятся на вторую строку
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 4,
           children: [
-            const Spacer(),
             IconButton(
               tooltip: 'Обновить список',
               icon: const Icon(Icons.refresh),
@@ -44,7 +47,6 @@ class ThemesPage extends StatelessWidget {
               icon: const Icon(Icons.palette_outlined),
               label: const Text('Редактор'),
             ),
-            const SizedBox(width: 8),
             FilledButton.tonalIcon(
               onPressed: () => _import(context),
               icon: const Icon(Icons.download),
