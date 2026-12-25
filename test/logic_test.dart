@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wave_radio/models/station.dart';
 import 'package:wave_radio/services/atomic_file.dart';
+import 'package:wave_radio/services/discord_presence.dart';
 import 'package:wave_radio/services/favorites_store.dart';
 import 'package:wave_radio/services/icy_text.dart';
 import 'package:wave_radio/services/update_service.dart';
@@ -53,5 +54,16 @@ void main() {
     expect(UpdateService.isNewer('v0.3.10', '0.3.9'), isTrue);
     expect(UpdateService.isNewer('0.3.4', '0.3.4'), isFalse);
     expect(UpdateService.isNewer('0.3', '0.3.1'), isFalse);
+  });
+
+  test('картинки для Discord: обложка, логотип, запасная', () {
+    const c = 'https://a.b/cover.jpg', l = 'http://a.b/logo.png';
+    expect(DiscordPresence.assets(cover: c, logo: l, station: 'Радио'),
+        {'large_image': c, 'small_image': l, 'small_text': 'Радио'});
+    expect(DiscordPresence.assets(cover: c, logo: '', station: 'Радио'), {'large_image': c});
+    expect(DiscordPresence.assets(logo: l, station: 'Радио'), {'large_image': l});
+    for (final bad in ['', r'C:\covers\1.jpg', '/home/a/1.jpg', 'https://a.b/x.svg', 'https://a.b/${'x' * 260}']) {
+      expect(DiscordPresence.assets(cover: bad, logo: bad, station: 'Радио'), {'large_image': 'logo'});
+    }
   });
 }

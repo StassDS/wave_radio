@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -67,6 +66,11 @@ class DiscordPresence {
       payload['timestamps'] = {
         'start': _since!.millisecondsSinceEpoch ~/ 1000,
       };
+      payload['assets'] = assets(
+        cover: player.coverUrl,
+        logo: s.favicon,
+        station: s.name,
+      );
     }
     final body = active ? jsonEncode(payload) : 'null';
     if (body == _lastSent && connected && _connectedApp == id) return;
@@ -89,6 +93,37 @@ class DiscordPresence {
       _retry = Timer(const Duration(seconds: 30), _changed);
       CrashLog.write('Discord: $e');
     }
+  }
+
+  /// Картинки статуса. Discord сам скачивает их по ссылке, поэтому годятся
+  /// только адреса из интернета (не файлы с диска).
+  ///
+  /// Обложка трека — большая, логотип станции — значком в углу. Нет обложки:
+  /// логотип большой. Нет ничего: картинка `logo` из приложения Discord.
+  @visibleForTesting
+  static Map<String, String> assets({
+    String? cover,
+    required String logo,
+    required String station,
+  }) {
+    final big = _imageUrl(cover);
+    final small = _imageUrl(logo);
+    return {
+      'large_image': big ?? small ?? 'logo',
+      if (big != null && small != null) ...{
+        'small_image': small,
+        'small_text': _clip(station),
+      },
+    };
+  }
+
+  static String? _imageUrl(String? url) {
+    final u = Uri.tryParse(url ?? '');
+    if (u == null || u.host.isEmpty) return null;
+    if (u.scheme != 'http' && u.scheme != 'https') return null;
+    // Discord принимает до 256 символов, SVG не показывает
+    if (url!.length > 256 || u.path.toLowerCase().endsWith('.svg')) return null;
+    return url;
   }
 
   static String _clip(String s) {
