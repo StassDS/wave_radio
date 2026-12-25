@@ -41,9 +41,11 @@
       "maxItems": 8,
       "items": {
         "type": "object",
-        "required": ["src"],
+        "oneOf": [{ "required": ["src"] }, { "required": ["draw"] }],
         "properties": {
           "src": { "$ref": "#/$defs/image" },
+          "draw": { "type": "array", "minItems": 1, "maxItems": 40, "items": { "$ref": "#/$defs/part" } },
+          "animation": { "$ref": "#/$defs/animation" },
           "anchor": { "$ref": "#/$defs/anchor", "default": "bottomLeft" },
           "size": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.3 },
           "maxWidth": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.5 },
@@ -51,6 +53,40 @@
           "y": { "type": "number", "minimum": -0.5, "maximum": 0.5, "default": 0 },
           "opacity": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
           "flip": { "type": "boolean", "default": false },
+          "layer": { "enum": ["back", "front"], "default": "back" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "particles": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "oneOf": [{ "required": ["shape"] }, { "required": ["path"] }, { "required": ["src"] }],
+        "properties": {
+          "shape": { "$ref": "#/$defs/figure" },
+          "path": { "$ref": "#/$defs/path" },
+          "src": { "$ref": "#/$defs/image" },
+          "stroke": { "type": "number", "minimum": 0, "maximum": 50 },
+          "colors": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/drawColor" } },
+          "count": { "type": "integer", "minimum": 1, "maximum": 200, "default": 30 },
+          "size": {
+            "type": "array",
+            "items": { "type": "number", "minimum": 1, "maximum": 200 },
+            "minItems": 2,
+            "maxItems": 2,
+            "default": [6, 14]
+          },
+          "direction": {
+            "enum": ["down", "downLeft", "downRight", "up", "upLeft", "upRight", "left", "right", "none"],
+            "default": "down"
+          },
+          "speed": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.06 },
+          "sway": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.2 },
+          "spin": { "type": "number", "minimum": -5, "maximum": 5, "default": 0 },
+          "twinkle": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+          "opacity": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.8 },
           "layer": { "enum": ["back", "front"], "default": "back" }
         },
         "additionalProperties": false
@@ -80,6 +116,48 @@
     }
   },
   "$defs": {
+    "figure": {
+      "enum": ["circle", "ring", "square", "triangle", "diamond", "star", "sparkle", "heart", "drop", "petal", "moon", "cloud", "note", "snowflake", "line"]
+    },
+    "path": { "type": "string", "maxLength": 4000, "pattern": "^\\s*[Mm][0-9MmLlHhVvCcSsQqTtAaZzEe+\\-.,\\s]+$" },
+    "drawColor": {
+      "anyOf": [
+        { "$ref": "#/$defs/color" },
+        { "enum": ["background", "surface", "primary", "secondary", "text", "textMuted"] }
+      ]
+    },
+    "animation": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["spin", "swing", "pulse", "float", "blink"] },
+        "speed": { "type": "number", "minimum": -5, "maximum": 5, "default": 0.5 },
+        "amount": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.3 },
+        "phase": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 }
+      },
+      "additionalProperties": false
+    },
+    "part": {
+      "type": "object",
+      "oneOf": [{ "required": ["shape"] }, { "required": ["path"] }],
+      "properties": {
+        "shape": { "$ref": "#/$defs/figure" },
+        "path": { "$ref": "#/$defs/path" },
+        "color": { "$ref": "#/$defs/drawColor", "default": "primary" },
+        "stroke": { "type": "number", "minimum": 0, "maximum": 50 },
+        "x": { "type": "number", "minimum": -100, "maximum": 200, "default": 50 },
+        "y": { "type": "number", "minimum": -100, "maximum": 200, "default": 50 },
+        "size": { "type": "number", "minimum": 1, "maximum": 300, "default": 100 },
+        "pivot": {
+          "type": "array",
+          "items": { "type": "number", "minimum": -100, "maximum": 200 },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "animation": { "$ref": "#/$defs/animation" }
+      },
+      "additionalProperties": false
+    },
     "image": {
       "type": "string",
       "maxLength": 120,

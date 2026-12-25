@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'theme_drawing.dart';
+
 /// Углы и стороны, к которым можно привязать картинку темы.
 const themeAnchors = <String, Alignment>{
   'topLeft': Alignment.topLeft,
@@ -32,7 +34,8 @@ String? safeImageName(Object? v) {
   return v;
 }
 
-double _range(Object? v, double fallback, double min, double max) =>
+/// Число из JSON, загнанное в границы; не число — [fallback].
+double themeRange(Object? v, double fallback, double min, double max) =>
     (v is num && v.isFinite ? v.toDouble() : fallback).clamp(min, max).toDouble();
 
 String _anchor(Object? v, String fallback) =>
@@ -62,8 +65,8 @@ class ThemeBackgroundImage {
       src: src,
       fit: themeImageFits.contains(v['fit']) ? v['fit'] as String : 'cover',
       anchor: _anchor(v['anchor'], 'center'),
-      opacity: _range(v['opacity'], 1, 0, 1),
-      blur: _range(v['blur'], 0, 0, 40),
+      opacity: themeRange(v['opacity'], 1, 0, 1),
+      blur: themeRange(v['blur'], 0, 0, 40),
     );
   }
 
@@ -76,11 +79,13 @@ class ThemeBackgroundImage {
       };
 }
 
-/// Картинка-объект, привязанная к краю окна (`objects` в JSON темы).
+/// Картинка или рисунок у края окна (`objects` в JSON темы).
 /// Все размеры заданы долями окна, поэтому объект растёт вместе с ним.
 class ThemeObject {
   const ThemeObject({
     required this.src,
+    required this.draw,
+    required this.animation,
     required this.anchor,
     required this.size,
     required this.maxWidth,
@@ -94,7 +99,10 @@ class ThemeObject {
   /// Больше объектов тема не показывает: каждый может быть анимацией.
   static const maxCount = 8;
 
-  final String src;
+  /// Файл картинки; null — вместо неё рисунок [draw].
+  final String? src;
+  final List<ThemePart> draw;
+  final ThemeAnimation? animation;
   final String anchor;
 
   /// Высота в долях высоты окна.
@@ -115,15 +123,18 @@ class ThemeObject {
   static ThemeObject? parse(Object? v) {
     if (v is! Map) return null;
     final src = safeImageName(v['src']);
-    if (src == null) return null;
+    final draw = src == null ? ThemePart.parseList(v['draw']) : const <ThemePart>[];
+    if (src == null && draw.isEmpty) return null;
     return ThemeObject(
       src: src,
+      draw: draw,
+      animation: ThemeAnimation.parse(v['animation']),
       anchor: _anchor(v['anchor'], 'bottomLeft'),
-      size: _range(v['size'], 0.3, 0.02, 1),
-      maxWidth: _range(v['maxWidth'], 0.5, 0.02, 1),
-      x: _range(v['x'], 0, -0.5, 0.5),
-      y: _range(v['y'], 0, -0.5, 0.5),
-      opacity: _range(v['opacity'], 1, 0, 1),
+      size: themeRange(v['size'], 0.3, 0.02, 1),
+      maxWidth: themeRange(v['maxWidth'], 0.5, 0.02, 1),
+      x: themeRange(v['x'], 0, -0.5, 0.5),
+      y: themeRange(v['y'], 0, -0.5, 0.5),
+      opacity: themeRange(v['opacity'], 1, 0, 1),
       flip: v['flip'] == true,
       front: v['layer'] == 'front',
     );
@@ -135,8 +146,12 @@ class ThemeObject {
             if (parse(e) case final o?) o,
       ].take(maxCount).toList();
 
+  bool get isAnimated => animation != null || draw.any((p) => p.animation != null);
+
   Map<String, dynamic> toJson() => {
-        'src': src,
+        if (src != null) 'src': src,
+        if (draw.isNotEmpty) 'draw': [for (final p in draw) p.toJson()],
+        if (animation != null) 'animation': animation!.toJson(),
         'anchor': anchor,
         'size': size,
         'maxWidth': maxWidth,

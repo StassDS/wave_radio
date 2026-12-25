@@ -87,7 +87,12 @@ void main() {
       'name': 'T',
       'backgroundImage': {'src': 'очень_длинное_имя_файла_с_картинкой_для_фона_темы.png'},
       'objects': [
-        {'src': 'очень_длинное_имя_файла_с_картинкой_для_объекта_темы.gif'},
+        {'src': 'очень_длинное_имя_файла_с_картинкой_для_объекта_темы.gif', 'animation': {'type': 'swing'}},
+        {'draw': [{'shape': 'star'}]},
+      ],
+      'particles': [
+        {'src': 'очень_длинное_имя_файла_с_картинкой_для_частиц_темы.png'},
+        {'shape': 'snowflake', 'colors': ['primary', 'secondary', 'text', '#80FFFFFF']},
       ],
     });
 
@@ -138,7 +143,7 @@ void main() {
         // длинные списки: докручиваем до конца
         final list = find.byType(Scrollable);
         if (e.key != 'miniWindow' && list.evaluate().isNotEmpty) {
-          for (var i = 0; i < 8; i++) {
+          for (var i = 0; i < 14; i++) {
             await tester.drag(list.first, const Offset(0, -500), warnIfMissed: false);
             await tester.pump(const Duration(milliseconds: 100));
           }

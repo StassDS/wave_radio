@@ -352,8 +352,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
         ),
         _section('Картинка на фоне'),
         BackgroundImageEditor(draft: _d, change: _change),
-        _section('Картинки-объекты'),
+        _section('Картинки и рисунки'),
         ObjectsEditor(draft: _d, change: _change),
+        _section('Частицы'),
+        ParticlesEditor(draft: _d, change: _change),
         _section('Форма и шрифт'),
         Card(
           child: Padding(

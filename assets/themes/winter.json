@@ -1,0 +1,49 @@
+{
+  "name": "Зимняя ночь",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "colors": {
+    "background": "#0B1730",
+    "surface": "#CC16284A",
+    "primary": "#8FD3FF",
+    "secondary": "#FFB077",
+    "text": "#F1F6FF",
+    "textMuted": "#A3B5D1"
+  },
+  "gradient": ["#081024", "#1F3D6B"],
+  "particles": [
+    {
+      "shape": "sparkle", "colors": ["#FFFFFF", "primary"], "count": 40, "size": [3, 9],
+      "direction": "none", "speed": 0, "sway": 0, "twinkle": 1, "opacity": 0.7
+    },
+    {
+      "shape": "snowflake", "colors": ["#FFFFFF", "#CFE8FF"], "count": 45, "size": [6, 20],
+      "direction": "down", "speed": 0.05, "sway": 0.5, "spin": 0.05, "opacity": 0.75
+    }
+  ],
+  "objects": [
+    {
+      "anchor": "bottomLeft", "size": 0.3, "maxWidth": 0.34, "layer": "front",
+      "draw": [
+        { "path": "M70 58L90 40M83 46L92 48", "stroke": 3, "color": "#8A5A3C", "pivot": [70, 58],
+          "animation": { "type": "swing", "speed": 0.8, "amount": 0.5 } },
+        { "path": "M30 58L10 50M17 53L10 60", "stroke": 3, "color": "#8A5A3C" },
+        { "shape": "circle", "x": 50, "y": 84, "size": 46, "color": "#DCEBFA" },
+        { "shape": "circle", "x": 50, "y": 57, "size": 36, "color": "#EAF3FD" },
+        { "shape": "circle", "x": 50, "y": 33, "size": 28, "color": "#F7FBFF" },
+        { "path": "M37 42Q50 50 63 42L64 47Q50 55 36 47Z", "color": "secondary" },
+        { "path": "M57 47L66 62L59 64L52 50Z", "color": "secondary" },
+        { "path": "M36 21H64V24H36ZM41 5H59V22H41Z", "color": "#24344F" },
+        { "path": "M41 16H59V20H41Z", "color": "secondary" },
+        { "shape": "circle", "x": 45, "y": 31, "size": 3.4, "color": "#1B2740" },
+        { "shape": "circle", "x": 55, "y": 31, "size": 3.4, "color": "#1B2740" },
+        { "path": "M49 34L62 37L49 38.5Z", "color": "#FF8A3D" },
+        { "shape": "circle", "x": 50, "y": 60, "size": 3, "color": "#1B2740" },
+        { "shape": "circle", "x": 50, "y": 68, "size": 3, "color": "#1B2740" }
+      ]
+    }
+  ],
+  "shape": { "radius": 20 },
+  "typography": { "fontScale": 1.0, "fontFamily": null },
+  "layout": { "stationView": "grid", "playerBar": "floating", "showArtwork": true }
+}

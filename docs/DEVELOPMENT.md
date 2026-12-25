@@ -95,6 +95,7 @@ lib/
     id3_tagger.dart         запись ID3v2.3 (источник, обложка)
   theme/
     radio_theme.dart        JSON -> ThemeData + параметры раскладки
+    theme_drawing.dart      рисунки, движение и частицы темы, контуры SVG
     theme_images.dart       картинки темы: фон и объекты, разбор и размеры
     theme_manager.dart      загрузка тем и картинок, слежение за папкой, импорт
   ui/                       экраны (каталог, избранное, темы, каркас)

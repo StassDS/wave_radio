@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'theme_drawing.dart';
 import 'theme_images.dart';
 
 enum StationView { list, grid }
@@ -27,6 +28,7 @@ class WaveTheme {
     required this.gradient,
     required this.backgroundImage,
     required this.objects,
+    required this.particles,
     required this.radius,
     required this.fontScale,
     required this.fontFamily,
@@ -50,6 +52,7 @@ class WaveTheme {
   final List<Color> gradient;
   final ThemeBackgroundImage? backgroundImage;
   final List<ThemeObject> objects;
+  final List<ThemeParticles> particles;
   final double radius;
   final double fontScale;
   final String? fontFamily;
@@ -63,12 +66,32 @@ class WaveTheme {
 
   /// За экранами что-то нарисовано, поэтому сами экраны прозрачные.
   bool get hasBackdrop =>
-      hasGradient || backgroundImage != null || objects.isNotEmpty;
+      hasGradient ||
+      backgroundImage != null ||
+      objects.isNotEmpty ||
+      particles.isNotEmpty;
+
+  /// Нужно ли перерисовывать тему каждый кадр (GIF двигаются сами).
+  bool get isAnimated => particles.isNotEmpty || objects.any((o) => o.isAnimated);
+
+  /// Цвет из рисунка темы: имя цвета темы или запись `#RRGGBB`.
+  Color drawColor(String c) => switch (c) {
+        'background' => background,
+        'surface' => surface,
+        'primary' => primary,
+        'secondary' => secondary,
+        'text' => text,
+        'textMuted' => textMuted,
+        _ => _colorOrNull(c) ?? primary,
+      };
 
   /// Имена файлов всех картинок темы.
   Set<String> get images => {
         if (backgroundImage != null) backgroundImage!.src,
-        for (final o in objects) o.src,
+        for (final o in objects)
+          if (o.src case final s?) s,
+        for (final p in particles)
+          if (p.src case final s?) s,
       };
 
   /// Непрозрачная версия поверхности — для шторок, диалогов и меню.
@@ -114,6 +137,7 @@ class WaveTheme {
       gradient: gradient,
       backgroundImage: ThemeBackgroundImage.parse(j['backgroundImage']),
       objects: ThemeObject.parseList(j['objects']),
+      particles: ThemeParticles.parseList(j['particles']),
       radius: _num(shape['radius'], 16).clamp(0, 40).toDouble(),
       fontScale: _num(typo['fontScale'], 1).clamp(0.8, 1.4).toDouble(),
       fontFamily: family is String && family.isNotEmpty ? family : null,
@@ -239,6 +263,7 @@ class WaveTheme {
         if (hasGradient) 'gradient': [for (final g in gradient) hex(g)],
         if (backgroundImage != null) 'backgroundImage': backgroundImage!.toJson(),
         if (objects.isNotEmpty) 'objects': [for (final o in objects) o.toJson()],
+        if (particles.isNotEmpty) 'particles': [for (final p in particles) p.toJson()],
         'shape': {'radius': radius},
         'typography': {'fontScale': fontScale, 'fontFamily': fontFamily},
         'layout': {
