@@ -26,11 +26,52 @@ class CastDiscovery {
   static Future<List<CastDevice>> scan({
     Duration timeout = const Duration(seconds: 4),
   }) async {
-    final client = MDnsClient();
     final out = <String, CastDevice>{};
     try {
+      // Без явного выбора система шлёт запрос только в одну сеть, и ею легко
+      // оказывается VPN или виртуальный адаптер, а не домашняя. Поэтому ищем
+      // через каждый адаптер отдельно.
+      final interfaces = await usableInterfaces(InternetAddressType.IPv4);
+      await Future.wait(interfaces.map((i) => _scanOn(i, timeout, out)));
+    } catch (e) {
+      CrashLog.write('cast: поиск устройств: $e');
+    }
+    final list = out.values.toList()..sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
+
+  static Future<void> _scanOn(
+    NetworkInterface interface,
+    Duration timeout,
+    Map<String, CastDevice> out,
+  ) async {
+    final client = MDnsClient(
+      rawDatagramSocketFactory: (
+        dynamic host,
+        int port, {
+        bool reuseAddress = true,
+        bool reusePort = false,
+        int ttl = 1,
+      }) async {
+        final socket = await RawDatagramSocket.bind(
+          host,
+          port,
+          reuseAddress: reuseAddress,
+          reusePort: reusePort && !Platform.isWindows,
+          ttl: ttl,
+        );
+        try {
+          socket.setRawOption(_sendVia(interface));
+        } catch (_) {
+          socket.close();
+          rethrow;
+        }
+        return socket;
+      },
+    );
+    try {
       await client.start(
-        interfacesFactory: usableInterfaces,
+        interfacesFactory: (_) async => [interface],
         onError: (Object e) => CrashLog.write('cast: сеть: $e'),
       );
       final names = <String>{};
@@ -49,13 +90,18 @@ class CastDiscovery {
         }
       }));
     } catch (e) {
-      CrashLog.write('cast: поиск устройств: $e');
+      CrashLog.write('cast: поиск через ${interface.name}: $e');
     } finally {
       client.stop();
     }
-    final list = out.values.toList()..sort((a, b) => a.name.compareTo(b.name));
-    return list;
   }
+
+  /// Отправлять групповые запросы через этот адаптер.
+  static RawSocketOption _sendVia(NetworkInterface i) => RawSocketOption(
+        RawSocketOption.levelIPv4,
+        RawSocketOption.IPv4MulticastInterface,
+        i.addresses.first.rawAddress,
+      );
 
   /// Адаптеры, на которых работает групповая рассылка. На Windows отключённый
   /// адаптер (Bluetooth, выключенный Wi-Fi) отвечает ошибкой, и без этой
@@ -79,6 +125,7 @@ class CastDiscovery {
       for (final i in all) {
         try {
           probe.joinMulticast(group, i);
+          if (type == InternetAddressType.IPv4) probe.setRawOption(_sendVia(i));
           ok.add(i);
         } catch (_) {}
       }
