@@ -476,17 +476,31 @@ class NowPlayingPanel extends StatelessWidget {
   }
 
   Widget _sleepChip(PlayerService player, bool sleeping, ColorScheme scheme) {
-    return PopupMenuButton<int>(
-      tooltip: 'Таймер сна',
-      onSelected: (m) =>
-          player.setSleepTimer(m == 0 ? null : Duration(minutes: m)),
-      itemBuilder: (_) => [
-        if (sleeping)
-          const PopupMenuItem(value: 0, child: Text('Выключить таймер')),
-        for (final m in const [15, 30, 45, 60, 90])
-          PopupMenuItem(value: m, child: Text('$m мин')),
-      ],
-      child: Chip(
+    // ActionChip, а не PopupMenuButton с Chip внутри: у того подсветка
+    // прямоугольная и вылезает за скругление.
+    return Builder(
+      builder: (context) => ActionChip(
+        tooltip: 'Таймер сна',
+        onPressed: () async {
+          final box = context.findRenderObject()! as RenderBox;
+          final overlay =
+              Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+          final m = await showMenu<int>(
+            context: context,
+            clipBehavior: Clip.antiAlias,
+            position: RelativeRect.fromRect(
+              box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
+              Offset.zero & overlay.size,
+            ),
+            items: [
+              if (sleeping)
+                const PopupMenuItem(value: 0, child: Text('Выключить таймер')),
+              for (final m in const [15, 30, 45, 60, 90])
+                PopupMenuItem(value: m, child: Text('$m мин')),
+            ],
+          );
+          if (m != null) player.setSleepTimer(m == 0 ? null : Duration(minutes: m));
+        },
         avatar: Icon(
           Icons.bedtime_outlined,
           size: 18,

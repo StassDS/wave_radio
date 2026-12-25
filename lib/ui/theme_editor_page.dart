@@ -378,6 +378,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                   children: [
                     const Expanded(child: Text('Шрифт')),
                     DropdownButton<String?>(
+                      borderRadius: BorderRadius.circular(12),
                       value: _typo['fontFamily'] as String?,
                       underline: const SizedBox.shrink(),
                       items: [

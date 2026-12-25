@@ -7,7 +7,6 @@ import '../services/app_settings.dart';
 import '../services/player_service.dart';
 import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
-import '../widgets/add_station_dialog.dart';
 import '../services/mini_window.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/mini_window_view.dart';
@@ -76,6 +75,7 @@ class _HomeShellState extends State<HomeShell> {
 
   AppView _backTarget() {
     if (_view == AppView.themeEditor) return AppView.themes;
+    if (_view == AppView.visualizers) return AppView.settings;
     if ((_view == AppView.themes || _view == AppView.devices) && _cameFromSettings) {
       return AppView.settings;
     }
@@ -117,8 +117,17 @@ class _HomeShellState extends State<HomeShell> {
             icon: const Icon(Icons.picture_in_picture_alt_outlined),
             onPressed: () => context.read<MiniWindow>().enter(),
           ),
-        if (isLibrary)
+        if (isLibrary) ...[
+          IconButton(
+            tooltip: 'Устройства',
+            icon: const Icon(Icons.devices_other),
+            onPressed: () {
+              _cameFromSettings = false;
+              _go(AppView.devices);
+            },
+          ),
           PopupMenuButton<String>(
+            clipBehavior: Clip.antiAlias,
             icon: const Icon(Icons.menu),
             onSelected: (v) {
               switch (v) {
@@ -128,13 +137,6 @@ class _HomeShellState extends State<HomeShell> {
                   _go(AppView.recordings);
                 case 'rollback':
                   _go(AppView.rollback);
-                case 'visualizers':
-                  _go(AppView.visualizers);
-                case 'devices':
-                  _cameFromSettings = false;
-                  _go(AppView.devices);
-                case 'custom':
-                  showAddStationDialog(context);
                 case 'themes':
                   _cameFromSettings = false;
                   _go(AppView.themes);
@@ -146,13 +148,11 @@ class _HomeShellState extends State<HomeShell> {
               PopupMenuItem(value: 'discover', child: Text('Каталог станций')),
               PopupMenuItem(value: 'recordings', child: Text('Записи')),
               PopupMenuItem(value: 'rollback', child: Text('Откат')),
-              PopupMenuItem(value: 'visualizers', child: Text('Визуализаторы')),
-              PopupMenuItem(value: 'devices', child: Text('Устройства')),
-              PopupMenuItem(value: 'custom', child: Text('Своя станция')),
               PopupMenuItem(value: 'themes', child: Text('Темы')),
               PopupMenuItem(value: 'settings', child: Text('Настройки')),
             ],
           ),
+        ],
         const SizedBox(width: 4),
       ],
     );
@@ -184,6 +184,7 @@ class _HomeShellState extends State<HomeShell> {
                     )
                   : const SizedBox.shrink(),
           SettingsPage(
+            onOpenVisualizers: () => _go(AppView.visualizers),
             onOpenDevices: () {
               _cameFromSettings = true;
               _go(AppView.devices);

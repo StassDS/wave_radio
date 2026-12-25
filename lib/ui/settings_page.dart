@@ -16,10 +16,12 @@ class SettingsPage extends StatelessWidget {
     super.key,
     required this.onOpenThemes,
     required this.onOpenDevices,
+    required this.onOpenVisualizers,
   });
 
   final VoidCallback onOpenThemes;
   final VoidCallback onOpenDevices;
+  final VoidCallback onOpenVisualizers;
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +62,7 @@ class SettingsPage extends StatelessWidget {
                 title: const Text('Буфер'),
                 subtitle: const Text('Больше — устойчивее к обрывам, меньше — быстрее старт'),
                 trailing: DropdownButton<BufferMode>(
+                  borderRadius: BorderRadius.circular(12),
                   value: s.bufferMode,
                   underline: const SizedBox.shrink(),
                   items: const [
@@ -158,6 +161,7 @@ class SettingsPage extends StatelessWidget {
                   'Когда место кончается, удаляются самые старые треки.',
                 ),
                 trailing: DropdownButton<int>(
+                  borderRadius: BorderRadius.circular(12),
                   value: const [256, 512, 1024, 2048, 5120, 10240, 20480]
                           .contains(s.rollbackMb)
                       ? s.rollbackMb
@@ -244,6 +248,12 @@ class SettingsPage extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: onOpenThemes,
               ),
+              ListTile(
+                title: const Text('Визуализаторы'),
+                subtitle: Text(s.visualizerEnabled ? 'Включены' : 'Анимация на фоне, пока играет музыка'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onOpenVisualizers,
+              ),
               if (Platform.isLinux)
                 SwitchListTile(
                   title: const Text('Цвет заголовка окна по теме'),
@@ -257,33 +267,34 @@ class SettingsPage extends StatelessWidget {
         section('Данные'),
         Card(
           clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            title: const Text('Очистить историю треков'),
-            leading: const Icon(Icons.delete_outline),
-            onTap: () {
-              player.clearHistory();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('История очищена')),
-              );
-            },
-          ),
-        ),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            leading: const Icon(Icons.bug_report_outlined),
-            title: const Text('Журнал ошибок'),
-            subtitle: SelectableText(CrashLog.path ?? 'недоступен'),
-            trailing: IconButton(
-              tooltip: 'Очистить журнал',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () {
-                CrashLog.clear();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Журнал очищен')),
-                );
-              },
-            ),
+          child: Column(
+            children: [
+              ListTile(
+                title: const Text('Очистить историю треков'),
+                leading: const Icon(Icons.delete_outline),
+                onTap: () {
+                  player.clearHistory();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('История очищена')),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                title: const Text('Журнал ошибок'),
+                subtitle: SelectableText(CrashLog.path ?? 'недоступен'),
+                trailing: IconButton(
+                  tooltip: 'Очистить журнал',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () {
+                    CrashLog.clear();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Журнал очищен')),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
         section('Устройства'),

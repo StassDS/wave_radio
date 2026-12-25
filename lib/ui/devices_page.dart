@@ -7,6 +7,7 @@ import '../services/player_service.dart';
 import '../services/sync/device_manager.dart';
 import '../services/sync/devices.dart';
 import '../services/sync/protocol.dart';
+import '../widgets/remote_now_playing.dart';
 
 /// Устройства: привязка, пульт и синхронизация, Chromecast.
 class DevicesPage extends StatefulWidget {
@@ -71,16 +72,21 @@ class _DevicesPageState extends State<DevicesPage> {
         ),
         if (nearby.isNotEmpty) ...[
           section('Рядом'),
-          for (final f in nearby)
-            Card(
-              child: ListTile(
-                leading: Icon(
-                    f.platform == 'android' ? Icons.smartphone : Icons.computer),
-                title: Text(f.name),
-                subtitle: Text('${f.host} · нажмите, чтобы привязать'),
-                onTap: () => _enterCode(context, manager, f.host, f.port, f.name),
-              ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final f in nearby)
+                  ListTile(
+                    leading: Icon(
+                        f.platform == 'android' ? Icons.smartphone : Icons.computer),
+                    title: Text(f.name),
+                    subtitle: Text('${f.host} · нажмите, чтобы привязать'),
+                    onTap: () => _enterCode(context, manager, f.host, f.port, f.name),
+                  ),
+              ],
             ),
+          ),
         ],
         Align(
           alignment: Alignment.centerLeft,
@@ -101,7 +107,10 @@ class _DevicesPageState extends State<DevicesPage> {
             ),
           ),
         for (final d in registry.paired)
-          _PairedCard(device: d, manager: manager, player: player),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _PairedCard(device: d, manager: manager, player: player),
+          ),
         section('Что синхронизировать'),
         Card(
           clipBehavior: Clip.antiAlias,
@@ -342,9 +351,6 @@ class _PairedCard extends StatelessWidget {
     final st = link?.status ?? const <String, dynamic>{};
     final station = st['station'];
     final remotePlaying = st['playing'] == true;
-    final volume = (st['volume'] is num ? (st['volume'] as num).toDouble() : 100.0)
-        .clamp(0.0, 100.0)
-        .toDouble();
     final syncing = manager.syncing[device.id] == true;
     final msg = manager.lastSyncMessage[device.id];
     final canSend = player.current != null && !player.isLocal;
@@ -360,6 +366,7 @@ class _PairedCard extends StatelessWidget {
     }
 
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
         child: Column(
@@ -388,6 +395,7 @@ class _PairedCard extends StatelessWidget {
               title: Text(device.name),
               subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
               trailing: PopupMenuButton<String>(
+                clipBehavior: Clip.antiAlias,
                 onSelected: (v) async {
                   if (v == 'unpair') {
                     final ok = await showDialog<bool>(
@@ -430,14 +438,7 @@ class _PairedCard extends StatelessWidget {
                     ),
                     Icon(Icons.volume_down, size: 20, color: muted),
                     Expanded(
-                      child: Slider(
-                        value: volume,
-                        max: 100,
-                        onChanged: (v) => manager.sendCmd(
-                          device.id,
-                          {'cmd': 'volume', 'value': v},
-                        ),
-                      ),
+                      child: RemoteVolume(deviceId: device.id, manager: manager),
                     ),
                   ],
                 ),

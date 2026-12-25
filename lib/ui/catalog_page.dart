@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/station.dart';
 import '../services/radio_browser_api.dart';
+import '../widgets/add_station_dialog.dart';
 import '../widgets/station_views.dart';
 
 class CatalogPage extends StatefulWidget {
@@ -136,10 +137,18 @@ class _CatalogPageState extends State<CatalogPage> {
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            itemCount: _tags.length,
+            itemCount: _tags.length + 1,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
-              final tag = _tags[i];
+              if (i == 0) {
+                return ActionChip(
+                  avatar: const Icon(Icons.add, size: 18),
+                  label: const Text('Своя станция'),
+                  tooltip: 'Добавить станцию по ссылке на поток',
+                  onPressed: () => showAddStationDialog(context),
+                );
+              }
+              final tag = _tags[i - 1];
               return ChoiceChip(
                 label: Text(tag),
                 selected: _tag == tag,
@@ -177,7 +186,20 @@ class _CatalogPageState extends State<CatalogPage> {
       );
     }
     if (_stations.isEmpty) {
-      return const Center(child: Text('Ничего не найдено'));
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Ничего не найдено'),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => showAddStationDialog(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Добавить свою станцию'),
+            ),
+          ],
+        ),
+      );
     }
     return Stack(
       children: [

@@ -91,7 +91,7 @@ class _OutputSheet extends StatelessWidget {
               const ListTile(
                 dense: true,
                 title: Text('Нет привязанных устройств в сети'),
-                subtitle: Text('Привязать: меню → Устройства'),
+                subtitle: Text('Привязать: главный экран → кнопка «Устройства»'),
               ),
             for (final d in online)
               ListTile(

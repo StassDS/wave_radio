@@ -257,6 +257,7 @@ class _RecordingTile extends StatelessWidget {
                 ),
               ),
               PopupMenuButton<String>(
+                clipBehavior: Clip.antiAlias,
                 onSelected: (v) {
                   if (v == 'info') showRecordingInfo(context, r);
                   if (v == 'delete') _delete(context);

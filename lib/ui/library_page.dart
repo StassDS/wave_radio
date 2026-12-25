@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/favorites_store.dart';
 import '../widgets/add_station_dialog.dart';
+import '../widgets/remote_now_playing.dart';
 import '../widgets/station_views.dart';
 
 /// Главный экран: избранные и добавленные вручную станции.
@@ -12,13 +13,20 @@ class LibraryPage extends StatelessWidget {
   final VoidCallback onDiscover;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Column(
+        children: [
+          const RemoteNowPlaying(),
+          Expanded(child: _stations(context)),
+        ],
+      );
+
+  Widget _stations(BuildContext context) {
     final items = context.watch<FavoritesStore>().items;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     if (items.isEmpty) {
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(
             mainAxisSize: MainAxisSize.min,

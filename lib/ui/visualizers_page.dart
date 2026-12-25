@@ -20,6 +20,7 @@ class VisualizersPage extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       children: [
         Card(
+          clipBehavior: Clip.antiAlias,
           child: SwitchListTile(
             title: const Text('Визуализатор на фоне'),
             subtitle: const Text(
@@ -31,39 +32,44 @@ class VisualizersPage extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        for (final p in m.presets)
-          Card(
-            child: ListTile(
-              leading: Radio<String>(
-                value: p.id,
-                groupValue: s.visualizerId,
-                onChanged: (v) => s.setVisualizerId(p.id),
-              ),
-              title: Text(p.name),
-              subtitle: Text(p.builtIn ? 'встроенный · ${p.type}' : 'свой · ${p.type}',
-                  style: TextStyle(color: muted)),
-              onTap: () => s.setVisualizerId(p.id),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: p.builtIn ? 'Копия для правки' : 'Править',
-                    icon: Icon(p.builtIn ? Icons.copy_outlined : Icons.edit_outlined),
-                    onPressed: () => _edit(context, m, s, p),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final p in m.presets)
+                ListTile(
+                  leading: Radio<String>(
+                    value: p.id,
+                    groupValue: s.visualizerId,
+                    onChanged: (v) => s.setVisualizerId(p.id),
                   ),
-                  if (!p.builtIn)
-                    IconButton(
-                      tooltip: 'Удалить',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        if (s.visualizerId == p.id) s.setVisualizerId('bars');
-                        await m.remove(p);
-                      },
-                    ),
-                ],
-              ),
-            ),
+                  title: Text(p.name),
+                  subtitle: Text(p.builtIn ? 'встроенный · ${p.type}' : 'свой · ${p.type}',
+                      style: TextStyle(color: muted)),
+                  onTap: () => s.setVisualizerId(p.id),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: p.builtIn ? 'Копия для правки' : 'Править',
+                        icon: Icon(p.builtIn ? Icons.copy_outlined : Icons.edit_outlined),
+                        onPressed: () => _edit(context, m, s, p),
+                      ),
+                      if (!p.builtIn)
+                        IconButton(
+                          tooltip: 'Удалить',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            if (s.visualizerId == p.id) s.setVisualizerId('bars');
+                            await m.remove(p);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+            ],
           ),
+        ),
         if (m.errors.isNotEmpty) ...[
           const SizedBox(height: 8),
           for (final e in m.errors.entries)

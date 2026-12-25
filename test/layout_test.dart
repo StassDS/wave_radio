@@ -92,7 +92,7 @@ void main() {
       'devices': (const DevicesPage(), [phone, window]),
       'themes': (ThemesPage(onEdit: (_, {replaceId}) {}), [phone, window]),
       'themeEditor': (ThemeEditorPage(source: themes.current, onClose: () {}), [phone, window]),
-      'settings': (SettingsPage(onOpenThemes: () {}, onOpenDevices: () {}), [phone, window]),
+      'settings': (SettingsPage(onOpenThemes: () {}, onOpenDevices: () {}, onOpenVisualizers: () {}), [phone, window]),
       'nowPlaying': (const NowPlayingPanel(), [phone, const Size(360, 640)]),
       'miniPlayer': (const Align(alignment: Alignment.bottomCenter, child: MiniPlayer()), [phone]),
       'miniWindow': (const MiniWindowView(), [const Size(284, 61), const Size(364, 85), const Size(380, 124)]),
