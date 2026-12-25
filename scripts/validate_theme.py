@@ -8,12 +8,32 @@
 import json
 import re
 import sys
+from pathlib import Path
+
+# На Windows консоль может быть в cp1252: печатаем русский текст как UTF-8.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 COLOR_RE = re.compile(r"^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
 COLOR_KEYS = ["background", "surface", "primary", "secondary", "text", "textMuted"]
 KNOWN = {
     "name", "author", "brightness", "colors", "gradient",
-    "shape", "typography", "layout",
+    "shape", "typography", "layout", "backgroundImage", "objects",
+}
+IMAGE_RE = re.compile(r'^(?!\.)(?!.*\.\.)[^\\/:*?"<>|\x00-\x1f]+\.(png|jpe?g|gif|webp|bmp)$', re.I)
+ANCHORS = ("topLeft", "top", "topRight", "left", "center", "right",
+           "bottomLeft", "bottom", "bottomRight")
+MAX_OBJECTS = 8
+BUNDLED = Path(__file__).resolve().parent.parent / "assets/themes/images"
+# поле -> (минимум, максимум) или список допустимых значений
+BACKGROUND_FIELDS = {
+    "fit": ("cover", "contain", "fill", "tile"), "anchor": ANCHORS,
+    "opacity": [0, 1], "blur": [0, 40],
+}
+OBJECT_FIELDS = {
+    "anchor": ANCHORS, "size": [0.02, 1], "maxWidth": [0.02, 1],
+    "x": [-0.5, 0.5], "y": [-0.5, 0.5], "opacity": [0, 1],
+    "flip": (True, False), "layer": ("back", "front"),
 }
 
 
@@ -45,7 +65,30 @@ def contrast(c1, c2):
     return (hi + 0.05) / (lo + 0.05)
 
 
-def check(d):
+def check_image(where, v, fields, folder, errors, warns):
+    """Картинка темы: имя файла, поля и наличие самого файла."""
+    if not isinstance(v, dict):
+        errors.append(f"{where} — объект с полем src")
+        return
+    src = v.get("src")
+    if not isinstance(src, str) or len(src) > 120 or not IMAGE_RE.match(src):
+        errors.append(f"{where}.src: нужно имя файла PNG, JPG, GIF, WebP или BMP без пути, получено {src!r}")
+    elif not (folder / src).is_file() and not (BUNDLED / src).is_file():
+        warns.append(f"{where}: рядом с темой нет файла {src}")
+    for k, x in v.items():
+        if k == "src":
+            continue
+        rule = fields.get(k)
+        if rule is None:
+            warns.append(f'{where}: неизвестное поле "{k}" будет проигнорировано')
+        elif isinstance(rule, list):
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not rule[0] <= x <= rule[1]:
+                errors.append(f"{where}.{k} должно быть числом {rule[0]}…{rule[1]}")
+        elif not any(x is r or (isinstance(x, str) and x == r) for r in rule):
+            errors.append(f"{where}.{k}: допустимо {', '.join(json.dumps(r) for r in rule)}")
+
+
+def check(d, folder=Path(".")):
     errors, warns = [], []
     if not isinstance(d, dict):
         return ["Корень должен быть объектом JSON"], []
@@ -75,6 +118,17 @@ def check(d):
             for i, v in enumerate(g):
                 if not isinstance(v, str) or not COLOR_RE.match(v):
                     errors.append(f"gradient[{i}]: неверный цвет {v!r}")
+
+    bg = d.get("backgroundImage")
+    if bg is not None:
+        check_image("backgroundImage", bg, BACKGROUND_FIELDS, folder, errors, warns)
+    objects = d.get("objects")
+    if objects is not None and not isinstance(objects, list):
+        errors.append('"objects" — список картинок')
+    for i, o in enumerate(objects if isinstance(objects, list) else []):
+        check_image(f"objects[{i}]", o, OBJECT_FIELDS, folder, errors, warns)
+    if isinstance(objects, list) and len(objects) > MAX_OBJECTS:
+        warns.append(f"objects: показываются только первые {MAX_OBJECTS}")
 
     r = (d.get("shape") or {}).get("radius")
     if r is not None and (not isinstance(r, (int, float)) or not 0 <= r <= 40):
@@ -132,7 +186,7 @@ def main(argv):
             print(f"{path}: не JSON — {e}")
             bad = True
             continue
-        errors, warns = check(data)
+        errors, warns = check(data, Path(path).resolve().parent)
         status = "ОШИБКА" if errors else "ok"
         print(f"{path}: {status}")
         for e in errors:

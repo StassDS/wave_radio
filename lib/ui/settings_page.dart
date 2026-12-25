@@ -9,6 +9,7 @@ import '../services/crash_log.dart';
 import '../services/player_service.dart';
 import '../theme/theme_manager.dart';
 import '../services/update_service.dart';
+import '../widgets/theme_decor.dart';
 import '../widgets/update_dialog.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -45,7 +46,7 @@ class SettingsPage extends StatelessWidget {
         );
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+      padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
       children: [
         section('Воспроизведение'),
         Card(

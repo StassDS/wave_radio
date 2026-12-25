@@ -8,6 +8,7 @@ import '../services/player_service.dart';
 import '../services/rollback_store.dart';
 import '../widgets/now_playing_art.dart';
 import '../widgets/recording_info.dart';
+import '../widgets/theme_decor.dart';
 
 /// «Откат»: недавний эфир, который программа писала сама. Любой трек можно
 /// послушать и сохранить в «Записи» — даже после перезапуска программы.
@@ -104,7 +105,7 @@ class RollbackPage extends StatelessWidget {
         header(),
         Expanded(
           child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+            padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 8, 12, 16)),
             itemCount: items.length,
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (_, i) => _Tile(item: items[i]),

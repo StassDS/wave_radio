@@ -8,6 +8,7 @@ import '../services/sync/device_manager.dart';
 import '../services/sync/devices.dart';
 import '../services/sync/protocol.dart';
 import '../widgets/remote_now_playing.dart';
+import '../widgets/theme_decor.dart';
 
 /// Устройства: привязка, пульт и синхронизация, Chromecast.
 class DevicesPage extends StatefulWidget {
@@ -44,7 +45,7 @@ class _DevicesPageState extends State<DevicesPage> {
         );
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+      padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
       children: [
         section('Это устройство'),
         Card(

@@ -8,6 +8,7 @@ import '../services/recordings_store.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/now_playing_art.dart';
 import '../widgets/recording_info.dart';
+import '../widgets/theme_decor.dart';
 
 /// Вкладка «Записи»: сохранённые треки для повторного прослушивания.
 class RecordingsPage extends StatefulWidget {
@@ -83,7 +84,7 @@ class _RecordingsPageState extends State<RecordingsPage> {
                       style: TextStyle(color: muted)),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                  padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 8, 12, 16)),
                   itemCount: items.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (_, i) => _RecordingTile(recording: items[i]),

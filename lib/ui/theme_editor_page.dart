@@ -9,6 +9,8 @@ import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/color_picker.dart';
 import '../widgets/station_views.dart';
+import '../widgets/theme_decor.dart';
+import '../widgets/theme_images_editor.dart';
 
 /// Редактор тем с живым просмотром: изменения сразу видны во всём приложении.
 /// «Сохранить» записывает тему JSON-файлом в папку тем и выбирает её.
@@ -84,6 +86,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   Map<String, dynamic> get _layout => _d['layout'] as Map<String, dynamic>;
 
   void _change(VoidCallback f) {
+    if (!mounted) return; // редактор закрыли, пока выбирали файл
     setState(f);
     _manager.setPreview(_d);
   }
@@ -237,7 +240,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     final grid = _layout['stationView'] == 'grid';
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+      padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 0, 12, 24)),
       children: [
         _section('Просмотр'),
         IgnorePointer(
@@ -347,6 +350,10 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             ],
           ),
         ),
+        _section('Картинка на фоне'),
+        BackgroundImageEditor(draft: _d, change: _change),
+        _section('Картинки-объекты'),
+        ObjectsEditor(draft: _d, change: _change),
         _section('Форма и шрифт'),
         Card(
           child: Padding(

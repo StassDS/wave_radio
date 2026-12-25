@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'theme_images.dart';
+
 enum StationView { list, grid }
 
 enum PlayerBarStyle { docked, floating }
@@ -23,6 +25,8 @@ class WaveTheme {
     required this.text,
     required this.textMuted,
     required this.gradient,
+    required this.backgroundImage,
+    required this.objects,
     required this.radius,
     required this.fontScale,
     required this.fontFamily,
@@ -44,6 +48,8 @@ class WaveTheme {
   final Color text;
   final Color textMuted;
   final List<Color> gradient;
+  final ThemeBackgroundImage? backgroundImage;
+  final List<ThemeObject> objects;
   final double radius;
   final double fontScale;
   final String? fontFamily;
@@ -54,6 +60,16 @@ class WaveTheme {
   final Map<String, dynamic> raw;
 
   bool get hasGradient => gradient.length >= 2;
+
+  /// За экранами что-то нарисовано, поэтому сами экраны прозрачные.
+  bool get hasBackdrop =>
+      hasGradient || backgroundImage != null || objects.isNotEmpty;
+
+  /// Имена файлов всех картинок темы.
+  Set<String> get images => {
+        if (backgroundImage != null) backgroundImage!.src,
+        for (final o in objects) o.src,
+      };
 
   /// Непрозрачная версия поверхности — для шторок, диалогов и меню.
   Color get solidSurface => Color.alphaBlend(surface, background);
@@ -96,6 +112,8 @@ class WaveTheme {
       text: _color(c['text'], dark ? 0xFFE8EAF0 : 0xFF1B1E27),
       textMuted: _color(c['textMuted'], dark ? 0xFF8A90A0 : 0xFF6B7280),
       gradient: gradient,
+      backgroundImage: ThemeBackgroundImage.parse(j['backgroundImage']),
+      objects: ThemeObject.parseList(j['objects']),
       radius: _num(shape['radius'], 16).clamp(0, 40).toDouble(),
       fontScale: _num(typo['fontScale'], 1).clamp(0.8, 1.4).toDouble(),
       fontFamily: family is String && family.isNotEmpty ? family : null,
@@ -140,7 +158,7 @@ class WaveTheme {
     );
 
     return base.copyWith(
-      scaffoldBackgroundColor: hasGradient ? Colors.transparent : background,
+      scaffoldBackgroundColor: hasBackdrop ? Colors.transparent : background,
       canvasColor: surface,
       textTheme: base.textTheme.apply(
         bodyColor: text,
@@ -219,6 +237,8 @@ class WaveTheme {
           'textMuted': hex(textMuted),
         },
         if (hasGradient) 'gradient': [for (final g in gradient) hex(g)],
+        if (backgroundImage != null) 'backgroundImage': backgroundImage!.toJson(),
+        if (objects.isNotEmpty) 'objects': [for (final o in objects) o.toJson()],
         'shape': {'radius': radius},
         'typography': {'fontScale': fontScale, 'fontFamily': fontFamily},
         'layout': {

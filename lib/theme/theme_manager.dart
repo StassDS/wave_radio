@@ -4,10 +4,12 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'radio_theme.dart';
+import 'theme_images.dart';
 
 /// Загружает темы из assets (встроенные) и из папки пользователя,
 /// хранит выбранную тему и следит за изменениями файлов.
@@ -22,6 +24,62 @@ class ThemeManager extends ChangeNotifier {
   String userDirPath = '';
   StreamSubscription<FileSystemEvent>? _watch;
   Timer? _debounce;
+
+  /// Картинки рядом с темами пользователя: имя файла -> время изменения.
+  Map<String, int> _userImages = {};
+
+  /// Картинки, вложенные в программу.
+  Set<String> _bundledImages = {};
+
+  static const _bundledDir = 'assets/themes/images/';
+  static const maxImageBytes = 20 * 1024 * 1024;
+
+  /// Картинка темы по имени файла или null, если такого файла нет.
+  /// Своей теме доступны и файлы из папки тем, и вложенные в программу.
+  ImageProvider? image(WaveTheme theme, String src) {
+    final stamp = theme.builtIn ? null : _userImages[src];
+    final ImageProvider base;
+    if (stamp != null) {
+      base = _StampedFileImage(File('$userDirPath/$src'), stamp);
+    } else if (_bundledImages.contains(src)) {
+      base = AssetImage('$_bundledDir$src');
+    } else {
+      return null;
+    }
+    // Фотографии с телефона бывают по 50 мегапикселей: в памяти столько не нужно.
+    return ResizeImage(base, width: 2560, height: 2560, policy: ResizeImagePolicy.fit);
+  }
+
+  List<String> missingImages(WaveTheme theme) =>
+      [for (final s in theme.images) if (image(theme, s) == null) s];
+
+  /// Копирует картинку в папку тем и возвращает имя файла для поля `src`.
+  Future<String> addImage(String originalName, Uint8List bytes) async {
+    final dot = originalName.lastIndexOf('.');
+    final ext = dot < 0 ? '' : originalName.substring(dot + 1).toLowerCase();
+    if (!themeImageExtensions.contains(ext)) {
+      throw const FormatException('подходят PNG, JPG, GIF, WebP и BMP');
+    }
+    if (bytes.length > maxImageBytes) throw const FormatException('файл больше 20 МБ');
+    var base = _slug(originalName.substring(0, dot));
+    if (base.length > 80) base = base.substring(0, 80);
+
+    final dir = await _themesDirectory();
+    for (var n = 1;; n++) {
+      final name = '$base${n == 1 ? '' : '_$n'}.$ext';
+      final f = File('${dir.path}/$name');
+      if (await f.exists()) {
+        // тот же файл второй раз не копируем, а чужой не затираем
+        if (!listEquals(await f.readAsBytes(), bytes)) continue;
+      } else if (_bundledImages.contains(name)) {
+        continue;
+      } else {
+        await f.writeAsBytes(bytes, flush: true);
+      }
+      await reload();
+      return name;
+    }
+  }
 
   /// Тема-черновик из редактора: пока она задана, показывается вместо выбранной.
   WaveTheme? _preview;
@@ -80,6 +138,10 @@ class ThemeManager extends ChangeNotifier {
     // 1. Встроенные темы из assets/themes/*.json
     try {
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      _bundledImages = {
+        for (final p in manifest.listAssets())
+          if (p.startsWith(_bundledDir)) p.substring(_bundledDir.length),
+      };
       final paths = manifest
           .listAssets()
           .where((p) => p.startsWith('assets/themes/') && p.endsWith('.json'))
@@ -106,9 +168,13 @@ class ThemeManager extends ChangeNotifier {
     // 2. Темы пользователя из папки
     try {
       final dir = await _themesDirectory();
-      final files = dir
-          .listSync()
-          .whereType<File>()
+      final all = dir.listSync().whereType<File>().toList();
+      _userImages = {
+        for (final f in all)
+          if (safeImageName(f.uri.pathSegments.last) case final name?)
+            name: f.statSync().modified.millisecondsSinceEpoch,
+      };
+      final files = all
           .where((f) => f.path.endsWith('.json'))
           .toList()
         ..sort((a, b) => a.path.compareTo(b.path));
@@ -186,13 +252,18 @@ class ThemeManager extends ChangeNotifier {
   /// Вызывается при изменении тем пользователем (не при синхронизации).
   VoidCallback? onLocalChange;
 
-  /// Пользовательские темы для синхронизации: имя файла, время изменения, размер.
+  /// Пользовательские темы и их картинки для синхронизации:
+  /// имя файла, время изменения, размер.
   Future<List<Map<String, dynamic>>> exportUserThemes() async {
     final out = <Map<String, dynamic>>[];
     try {
       final dir = await _themesDirectory();
+      final used = {
+        for (final t in themes)
+          if (!t.builtIn) ...t.images,
+      };
       for (final f in dir.listSync().whereType<File>()) {
-        if (!f.path.endsWith('.json')) continue;
+        if (!f.path.endsWith('.json') && !used.contains(f.uri.pathSegments.last)) continue;
         final st = f.statSync();
         out.add({
           'file': f.uri.pathSegments.last,
@@ -206,12 +277,11 @@ class ThemeManager extends ChangeNotifier {
     return out;
   }
 
-  /// Безопасное имя файла темы (без путей), иначе null.
+  /// Безопасное имя файла темы или её картинки (без путей), иначе null.
   static String? safeThemeName(String name) {
     if (name.isEmpty || name.length > 120) return null;
     if (name.contains('/') || name.contains('\\') || name.contains('..')) return null;
-    if (!name.endsWith('.json')) return null;
-    return name;
+    return name.endsWith('.json') ? name : safeImageName(name);
   }
 
   Future<List<int>?> readThemeFile(String name) async {
@@ -225,9 +295,13 @@ class ThemeManager extends ChangeNotifier {
   Future<void> writeSyncedTheme(String name, List<int> bytes, int mtimeMs) async {
     final safe = safeThemeName(name);
     if (safe == null) return;
-    try {
-      jsonDecode(utf8.decode(bytes)); // принимаем только корректный JSON
-    } catch (_) {
+    if (safe.endsWith('.json')) {
+      try {
+        jsonDecode(utf8.decode(bytes)); // принимаем только корректный JSON
+      } catch (_) {
+        return;
+      }
+    } else if (bytes.length > maxImageBytes) {
       return;
     }
     final f = File('${(await _themesDirectory()).path}/$safe');
@@ -284,4 +358,20 @@ class ThemeManager extends ChangeNotifier {
     _debounce?.cancel();
     super.dispose();
   }
+}
+
+/// Файл с отметкой времени: после замены картинки на диске под тем же именем
+/// показывается новая, а не сохранённая в памяти.
+@immutable
+class _StampedFileImage extends FileImage {
+  const _StampedFileImage(super.file, this.stamp);
+
+  final int stamp;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _StampedFileImage && other.file.path == file.path && other.stamp == stamp;
+
+  @override
+  int get hashCode => Object.hash(file.path, stamp);
 }

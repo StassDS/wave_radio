@@ -9,6 +9,7 @@ import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
 import 'station_info.dart';
 import 'station_logo.dart';
+import 'theme_decor.dart';
 
 void playStation(BuildContext context, Station s) {
   context.read<PlayerService>().play(s);
@@ -79,7 +80,7 @@ class StationCollection extends StatelessWidget {
 
     if (theme.stationView == StationView.grid) {
       return GridView.builder(
-        padding: const EdgeInsets.all(12),
+        padding: themedListPadding(context, const EdgeInsets.all(12)),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: 190,
           mainAxisSpacing: 12,
@@ -93,7 +94,7 @@ class StationCollection extends StatelessWidget {
     }
 
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+      padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 8, 12, 16)),
       itemCount: stations.length,
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) =>

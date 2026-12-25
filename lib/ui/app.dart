@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../theme/theme_manager.dart';
+import '../widgets/theme_decor.dart';
 import 'home_shell.dart';
 
 class WaveRadioApp extends StatelessWidget {
@@ -15,7 +16,7 @@ class WaveRadioApp extends StatelessWidget {
       title: 'Волна',
       debugShowCheckedModeBanner: false,
       theme: t.toThemeData(),
-      // Масштаб шрифта темы и градиентный фон рисуются над/под навигатором.
+      // Масштаб шрифта темы и фон (градиент, картинка) рисуются над/под навигатором.
       builder: (context, child) {
         final mq = MediaQuery.of(context);
         final content = MediaQuery(
@@ -24,16 +25,9 @@ class WaveRadioApp extends StatelessWidget {
           ),
           child: child ?? const SizedBox.shrink(),
         );
-        if (!t.hasGradient) return content;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: t.gradient,
-            ),
-          ),
-          child: content,
+        return Stack(
+          fit: StackFit.expand,
+          children: [ThemeBackdrop(theme: t), content],
         );
       },
       home: const HomeShell(),

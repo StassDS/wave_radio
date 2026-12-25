@@ -24,6 +24,38 @@
       "items": { "$ref": "#/$defs/color" },
       "minItems": 2
     },
+    "backgroundImage": {
+      "type": "object",
+      "required": ["src"],
+      "properties": {
+        "src": { "$ref": "#/$defs/image" },
+        "fit": { "enum": ["cover", "contain", "fill", "tile"], "default": "cover" },
+        "anchor": { "$ref": "#/$defs/anchor", "default": "center" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+        "blur": { "type": "number", "minimum": 0, "maximum": 40, "default": 0 }
+      },
+      "additionalProperties": false
+    },
+    "objects": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": ["src"],
+        "properties": {
+          "src": { "$ref": "#/$defs/image" },
+          "anchor": { "$ref": "#/$defs/anchor", "default": "bottomLeft" },
+          "size": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.3 },
+          "maxWidth": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.5 },
+          "x": { "type": "number", "minimum": -0.5, "maximum": 0.5, "default": 0 },
+          "y": { "type": "number", "minimum": -0.5, "maximum": 0.5, "default": 0 },
+          "opacity": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+          "flip": { "type": "boolean", "default": false },
+          "layer": { "enum": ["back", "front"], "default": "back" }
+        },
+        "additionalProperties": false
+      }
+    },
     "shape": {
       "type": "object",
       "properties": { "radius": { "type": "number", "minimum": 0, "maximum": 40 } },
@@ -48,6 +80,14 @@
     }
   },
   "$defs": {
+    "image": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^(?!\\.)(?!.*\\.\\.)[^\\\\/:*?\"<>|]+\\.([Pp][Nn][Gg]|[Jj][Pp][Ee]?[Gg]|[Gg][Ii][Ff]|[Ww][Ee][Bb][Pp]|[Bb][Mm][Pp])$"
+    },
+    "anchor": {
+      "enum": ["topLeft", "top", "topRight", "left", "center", "right", "bottomLeft", "bottom", "bottomRight"]
+    },
     "color": { "type": "string", "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$" }
   }
 }

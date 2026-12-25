@@ -12,6 +12,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/mini_window_view.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/now_playing_panel.dart';
+import '../widgets/theme_decor.dart';
 import 'catalog_page.dart';
 import 'devices_page.dart';
 import 'library_page.dart';
@@ -207,25 +208,28 @@ class _HomeShellState extends State<HomeShell> {
 
     Widget body;
     if (wide) {
-      body = Scaffold(
-        body: Row(
-          children: [
-            Expanded(child: _main()),
-            SizedBox(
-              width: 360,
-              child: ColoredBox(
-                color: theme.surface,
-                child: const SafeArea(child: NowPlayingPanel()),
+      body = ThemeObjects(
+        child: Scaffold(
+          body: Row(
+            children: [
+              Expanded(child: _main()),
+              SizedBox(
+                width: 360,
+                child: ColoredBox(
+                  color: theme.surface,
+                  child: const SafeArea(child: NowPlayingPanel()),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     } else {
       body = Scaffold(
         body: Column(
           children: [
-            Expanded(child: _main()),
+            // объекты темы стоят над мини-плеером, а не прячутся за ним
+            Expanded(child: ThemeObjects(child: _main())),
             const MiniPlayer(),
           ],
         ),

@@ -674,7 +674,7 @@ class DeviceManager extends ChangeNotifier {
           try {
             await _download(d, '/theme/${Uri.encodeComponent(file)}', tmp, 0);
             await themes.writeSyncedTheme(file, await tmp.readAsBytes(), mtime);
-            n++;
+            if (file.endsWith('.json')) n++;
           } finally {
             if (await tmp.exists()) await tmp.delete();
           }

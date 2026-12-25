@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
+import '../widgets/theme_decor.dart';
 
 class ThemesPage extends StatelessWidget {
   const ThemesPage({super.key, required this.onEdit});
@@ -17,7 +18,7 @@ class ThemesPage extends StatelessWidget {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: themedListPadding(context, const EdgeInsets.all(12)),
       children: [
         // на узком экране кнопки переносятся на вторую строку
         Wrap(
@@ -66,7 +67,7 @@ class ThemesPage extends StatelessWidget {
                 SelectableText(manager.userDirPath),
                 const SizedBox(height: 6),
                 Text(
-                  'Положите туда .json — тема появится в списке. '
+                  'Положите туда .json (и картинки темы) — тема появится в списке. '
                   'Изменения файлов подхватываются на лету.',
                   style: TextStyle(color: muted, fontSize: 12),
                 ),
@@ -148,6 +149,7 @@ class _ThemeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final manager = context.read<ThemeManager>();
     final scheme = Theme.of(context).colorScheme;
+    final missing = manager.missingImages(theme);
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -169,6 +171,7 @@ class _ThemeTile extends StatelessWidget {
             if (theme.author.isNotEmpty) theme.author,
             theme.builtIn ? 'встроенная' : 'пользовательская',
             theme.stationView == StationView.grid ? 'сетка' : 'список',
+            if (missing.isNotEmpty) 'нет картинки: ${missing.join(', ')}',
           ].join(' · '),
         ),
         trailing: Row(

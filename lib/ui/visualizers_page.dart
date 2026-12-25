@@ -5,6 +5,7 @@ import '../services/app_settings.dart';
 import '../visualizer/visualizer_manager.dart';
 import '../visualizer/visualizer_painter.dart';
 import '../visualizer/visualizer_preset.dart';
+import '../widgets/theme_decor.dart';
 
 /// Выбор, правка и добавление визуализаторов фона.
 class VisualizersPage extends StatelessWidget {
@@ -17,7 +18,7 @@ class VisualizersPage extends StatelessWidget {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+      padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 8, 12, 24)),
       children: [
         Card(
           clipBehavior: Clip.antiAlias,

@@ -14,6 +14,7 @@ import 'package:wave_radio/services/recordings_store.dart';
 import 'package:wave_radio/services/rollback_store.dart';
 import 'package:wave_radio/services/sync/device_manager.dart';
 import 'package:wave_radio/services/sync/devices.dart';
+import 'package:wave_radio/theme/radio_theme.dart';
 import 'package:wave_radio/theme/theme_manager.dart';
 import 'package:wave_radio/ui/catalog_page.dart';
 import 'package:wave_radio/ui/devices_page.dart';
@@ -81,6 +82,15 @@ void main() {
       themes: themes, recordings: rig.recordings, player: player,
     );
 
+    // у темы с картинками в редакторе больше всего строк
+    final themeWithImages = WaveTheme.fromJson('user:t.json', {
+      'name': 'T',
+      'backgroundImage': {'src': 'очень_длинное_имя_файла_с_картинкой_для_фона_темы.png'},
+      'objects': [
+        {'src': 'очень_длинное_имя_файла_с_картинкой_для_объекта_темы.gif'},
+      ],
+    });
+
     const phone = Size(360, 740);
     const window = Size(640, 640);
     final pages = <String, (Widget, List<Size>)>{
@@ -91,7 +101,7 @@ void main() {
       'visualizers': (const VisualizersPage(), [phone, window]),
       'devices': (const DevicesPage(), [phone, window]),
       'themes': (ThemesPage(onEdit: (_, {replaceId}) {}), [phone, window]),
-      'themeEditor': (ThemeEditorPage(source: themes.current, onClose: () {}), [phone, window]),
+      'themeEditor': (ThemeEditorPage(source: themeWithImages, onClose: () {}), [phone, window]),
       'settings': (SettingsPage(onOpenThemes: () {}, onOpenDevices: () {}, onOpenVisualizers: () {}), [phone, window]),
       'nowPlaying': (const NowPlayingPanel(), [phone, const Size(360, 640)]),
       'miniPlayer': (const Align(alignment: Alignment.bottomCenter, child: MiniPlayer()), [phone]),
@@ -128,7 +138,7 @@ void main() {
         // длинные списки: докручиваем до конца
         final list = find.byType(Scrollable);
         if (e.key != 'miniWindow' && list.evaluate().isNotEmpty) {
-          for (var i = 0; i < 6; i++) {
+          for (var i = 0; i < 8; i++) {
             await tester.drag(list.first, const Offset(0, -500), warnIfMissed: false);
             await tester.pump(const Duration(milliseconds: 100));
           }

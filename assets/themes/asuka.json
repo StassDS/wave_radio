@@ -1,0 +1,20 @@
+{
+  "name": "Аска",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "colors": {
+    "background": "#073350",
+    "surface": "#CC0A4A6B",
+    "primary": "#F2A03D",
+    "secondary": "#FF7A6E",
+    "text": "#FCF5E6",
+    "textMuted": "#B5CBD6"
+  },
+  "gradient": ["#062C46", "#01638A"],
+  "objects": [
+    { "src": "asuka_dance.gif", "anchor": "bottomLeft", "size": 0.36, "maxWidth": 0.36, "layer": "front" }
+  ],
+  "shape": { "radius": 20 },
+  "typography": { "fontScale": 1.0, "fontFamily": null },
+  "layout": { "stationView": "grid", "playerBar": "floating", "showArtwork": true }
+}
