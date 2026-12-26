@@ -122,7 +122,7 @@ Future<void> _bootstrap() async {
       await AudioService.init(
         builder: () => WaveAudioHandler(player),
         config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.example.wave_radio.playback',
+          androidNotificationChannelId: 'io.github.stassds.wave_radio.playback',
           androidNotificationChannelName: 'Воспроизведение',
           androidNotificationIcon: 'drawable/ic_stat_wave',
           // уведомление остаётся на паузе, чтобы им можно было управлять

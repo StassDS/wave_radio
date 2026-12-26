@@ -101,6 +101,27 @@ ANDROID_SIGNING = """
 """
 
 
+# Имя, по которому Android отличает программы друг от друга. После смены это для
+# телефона другая программа: обновление поверх не встанет, данные не перенесутся.
+# На Windows и Linux имя не трогаем: от него зависит папка с настройками.
+ANDROID_APP_ID = "io.github.stassds.wave_radio"
+
+
+def patch_android_app_id() -> None:
+    gradle = ROOT / "android/app/build.gradle.kts"
+    if not gradle.exists():
+        return
+    text = read(gradle)
+    new, n = re.subn(
+        r'applicationId = "[^"]*"', f'applicationId = "{ANDROID_APP_ID}"', text, count=1
+    )
+    if not n:
+        sys.exit("Android: не нашёл applicationId в build.gradle.kts")
+    if new != text:
+        write(gradle, new)
+        print(f"Android: имя приложения {ANDROID_APP_ID}")
+
+
 def patch_android_signing() -> None:
     gradle = ROOT / "android/app/build.gradle.kts"
     text = read(gradle) if gradle.exists() else ""
@@ -462,6 +483,7 @@ def patch_media_kit() -> None:
 
 if __name__ == "__main__":
     patch_android()
+    patch_android_app_id()
     patch_android_signing()
     patch_linux()
     patch_windows()
