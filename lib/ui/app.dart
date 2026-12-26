@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/theme_decor.dart';
 import 'home_shell.dart';
+import 'scene_screen.dart';
 
 class WaveRadioApp extends StatelessWidget {
   const WaveRadioApp({super.key});
@@ -27,7 +28,15 @@ class WaveRadioApp extends StatelessWidget {
         );
         return Stack(
           fit: StackFit.expand,
-          children: [ThemeBackdrop(theme: t), content],
+          children: [
+            // под полноэкранным визуализатором фон не виден, но рисовался бы
+            ValueListenableBuilder<bool>(
+              valueListenable: SceneScreen.visible,
+              builder: (_, hidden, __) =>
+                  hidden ? const ColoredBox(color: Colors.black) : ThemeBackdrop(theme: t),
+            ),
+            content,
+          ],
         );
       },
       home: const HomeShell(),

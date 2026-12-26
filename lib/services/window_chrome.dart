@@ -12,6 +12,17 @@ import '../theme/radio_theme.dart';
 class WindowChrome {
   static const _channel = MethodChannel('wave_radio/window');
 
+  /// Открыт визуализатор на весь экран: системные панели Android скрыты.
+  static bool _immersive = false;
+
+  static Future<void> setImmersive(bool on) {
+    _immersive = on;
+    return _applyMode();
+  }
+
+  static Future<void> _applyMode() => SystemChrome.setEnabledSystemUIMode(
+      _immersive ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+
   static Future<void> apply(WaveTheme t, {required bool enabled}) async {
     if (Platform.isAndroid) {
       _applyAndroid(t);
@@ -29,7 +40,7 @@ class WindowChrome {
     final bg = _barColor(t);
     final darkBg = ThemeData.estimateBrightnessForColor(bg) == Brightness.dark;
     final icons = darkBg ? Brightness.light : Brightness.dark;
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _applyMode();
     SystemChrome.setSystemUIOverlayStyle(
       SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,

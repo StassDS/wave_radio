@@ -6,7 +6,83 @@ import '../audio/spectrum.dart';
 import '../visualizer/visualizer_manager.dart';
 import '../visualizer/visualizer_painter.dart';
 import '../visualizer/visualizer_preset.dart';
+import '../visualizer/scenes/scene.dart';
 import '../widgets/theme_decor.dart';
+import 'scene_screen.dart';
+
+/// Полноэкранный визуализатор: запуск, сцена и настройки.
+class _SceneCard extends StatelessWidget {
+  const _SceneCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppSettings>();
+    const quality = {
+      SceneQuality.auto: 'Авто',
+      SceneQuality.low: 'Экономная',
+      SceneQuality.high: 'Высокая',
+    };
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.auto_awesome),
+            title: const Text('Визуализатор на весь экран'),
+            subtitle: const Text('3D-сцены под музыку. Нажмите на экран, чтобы вызвать плеер.'),
+            trailing: IconButton.filledTonal(
+              tooltip: 'Открыть',
+              onPressed: () => SceneScreen.open(context),
+              icon: const Icon(Icons.fullscreen),
+            ),
+            onTap: () => SceneScreen.open(context),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final v in VisualScene.all)
+                  ChoiceChip(
+                    label: Text(v.name),
+                    selected: VisualScene.byId(s.sceneId) == v,
+                    onSelected: (_) => s.setSceneId(v.id),
+                  ),
+              ],
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Менять сцены самому'),
+            subtitle: const Text('Примерно раз в минуту, в такт'),
+            value: s.sceneShuffle,
+            onChanged: s.setSceneShuffle,
+          ),
+          SwitchListTile(
+            title: const Text('Цвета темы'),
+            subtitle: const Text('Вместо собственных цветов сцены'),
+            value: s.sceneThemeColors,
+            onChanged: s.setSceneThemeColors,
+          ),
+          ListTile(
+            title: const Text('Чёткость'),
+            subtitle: const Text('Экономная меньше греет телефон'),
+            trailing: DropdownButton<SceneQuality>(
+              value: s.sceneQuality,
+              underline: const SizedBox.shrink(),
+              onChanged: (v) => s.setSceneQuality(v!),
+              items: [
+                for (final e in quality.entries)
+                  DropdownMenuItem(value: e.key, child: Text(e.value)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Выбор, правка и добавление визуализаторов фона.
 class VisualizersPage extends StatelessWidget {
@@ -21,6 +97,8 @@ class VisualizersPage extends StatelessWidget {
     return ListView(
       padding: themedListPadding(context, const EdgeInsets.fromLTRB(12, 8, 12, 24)),
       children: [
+        const _SceneCard(),
+        const SizedBox(height: 8),
         Card(
           clipBehavior: Clip.antiAlias,
           child: SwitchListTile(

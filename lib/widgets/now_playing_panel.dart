@@ -6,6 +6,7 @@ import '../models/station.dart';
 import '../services/favorites_store.dart';
 import '../services/player_service.dart';
 import '../theme/theme_manager.dart';
+import '../ui/scene_screen.dart';
 import 'now_playing_art.dart';
 import 'output_picker.dart';
 import 'recording_info.dart';
@@ -13,9 +14,9 @@ import 'station_info.dart';
 import 'station_logo.dart';
 
 /// Открывает панель «Сейчас играет» шторкой (для телефона).
-void showNowPlayingSheet(BuildContext context) {
+Future<void> showNowPlayingSheet(BuildContext context) {
   final theme = context.read<ThemeManager>().current;
-  showModalBottomSheet<void>(
+  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -204,6 +205,12 @@ class NowPlayingPanel extends StatelessWidget {
           ),
           _sleepChip(player, sleeping, scheme),
           const OutputChip(),
+          if (!SceneScreen.visible.value)
+            ActionChip(
+              avatar: const Icon(Icons.auto_awesome, size: 18),
+              label: const Text('На весь экран'),
+              onPressed: () => SceneScreen.open(context),
+            ),
         ],
       ),
       if (player.recording)

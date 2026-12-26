@@ -21,6 +21,7 @@ import 'package:wave_radio/ui/devices_page.dart';
 import 'package:wave_radio/ui/library_page.dart';
 import 'package:wave_radio/ui/recordings_page.dart';
 import 'package:wave_radio/ui/rollback_page.dart';
+import 'package:wave_radio/ui/scene_screen.dart';
 import 'package:wave_radio/ui/settings_page.dart';
 import 'package:wave_radio/ui/theme_editor_page.dart';
 import 'package:wave_radio/ui/themes_page.dart';
@@ -109,6 +110,10 @@ void main() {
       'themeEditor': (ThemeEditorPage(source: themeWithImages, onClose: () {}), [phone, window]),
       'settings': (SettingsPage(onOpenThemes: () {}, onOpenDevices: () {}, onOpenVisualizers: () {}), [phone, window]),
       'nowPlaying': (const NowPlayingPanel(), [phone, const Size(360, 640)]),
+      'sceneControls': (
+        SceneControls(onStep: (_) {}, onStation: (_) {}, onOpenPlayer: () {}),
+        [phone, window, const Size(740, 360), const Size(1920, 1080)],
+      ),
       'miniPlayer': (const Align(alignment: Alignment.bottomCenter, child: MiniPlayer()), [phone]),
       'miniWindow': (const MiniWindowView(), [const Size(284, 61), const Size(364, 85), const Size(380, 124)]),
     };

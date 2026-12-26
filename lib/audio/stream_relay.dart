@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -19,8 +20,9 @@ class StreamRelay {
   static const _agent = 'WaveRadio/0.3';
   static const _timeout = Duration(seconds: 10);
 
-  /// Сколько начала потока ждёт анализатор, если он подключился позже.
-  static const _headLimit = 4 * 1024 * 1024;
+  /// Сколько последних байт хранится для анализатора. Радио играет с отставанием
+  /// в буфер плеера (до 30–40 с), и подключившийся позже должен это место застать.
+  static const _tailLimit = 1536 * 1024;
 
   HttpServer? _server;
   RelaySession? _session;
@@ -77,12 +79,16 @@ class RelaySession {
   HttpClient? _client;
   HttpResponse? _tap;
   ContentType? _type;
-  BytesBuilder? _head = BytesBuilder(copy: false);
+  final ListQueue<List<int>> _tail = ListQueue();
+  int _tailSize = 0;
   bool _used = false;
   bool _closed = false;
 
-  /// Анализатор опоздал и начал не с первого байта: его время надо подгонять.
-  bool late = false;
+  /// Начало потока уже не хранится: время анализатора надо подгонять.
+  bool _trimmed = false;
+
+  /// То же для уже подключившегося анализатора.
+  bool tapLate = false;
 
   // вставки с названием трека анализатору не нужны, см. [IcyStripper]
   IcyStripper _strip = IcyStripper(0);
@@ -104,7 +110,6 @@ class RelaySession {
       resp = await _connect();
     } catch (e) {
       _client?.close(force: true);
-      _head = null;
       if (!_ready.isCompleted) _ready.complete(false);
       return _redirect(out, source);
     }
@@ -128,27 +133,23 @@ class RelaySession {
   }
 
   void _copy(List<int> chunk) {
-    final tap = _tap;
-    if (tap != null) {
-      tap.add(chunk);
-      return;
+    _tap?.add(chunk);
+    _tail.add(chunk);
+    _tailSize += chunk.length;
+    while (_tailSize > StreamRelay._tailLimit) {
+      _tailSize -= _tail.removeFirst().length;
+      _trimmed = true;
     }
-    final head = _head;
-    if (head == null) return;
-    head.add(chunk);
-    if (head.length > StreamRelay._headLimit) _head = null;
   }
 
-  /// Анализатор получает поток с самого начала, а опоздав — с текущего места.
+  /// Анализатор получает поток с самого начала, а опоздав — всё сохранённое.
   Future<void> _listenIn(HttpResponse out) async {
     if (!await _ready.future || _closed) return _redirect(out, source);
     out.bufferOutput = false;
     if (_type != null) out.headers.contentType = _type;
-    final head = _head;
-    _head = null;
-    late = head == null;
     unawaited(out.done.then<void>((_) => _drop(out), onError: (_) => _drop(out)));
-    if (head != null && head.length > 0) out.add(head.takeBytes());
+    tapLate = _trimmed;
+    _tail.forEach(out.add);
     _tap = out;
   }
 
@@ -182,7 +183,7 @@ class RelaySession {
   void close() {
     if (_closed) return;
     _closed = true;
-    _head = null;
+    _tail.clear();
     if (!_ready.isCompleted) _ready.complete(false);
     _client?.close(force: true);
     final tap = _tap;

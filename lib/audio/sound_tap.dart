@@ -32,6 +32,7 @@ class SoundTap {
 
   String? _file;
   bool _radio = false;
+  double _radioAt = 0;
 
   /// Растёт при каждой смене источника: запоздалые ответы отбрасываются.
   int _epoch = 0;
@@ -44,7 +45,7 @@ class SoundTap {
 
   /// Столько анализ ждёт, если визуализатор не на экране. Потом он закрывается,
   /// а при возвращении подключается заново.
-  static const _idleLimit = Duration(minutes: 8);
+  static const _idleLimit = Duration(minutes: 2);
 
   // ------------------------------------------------------------------
   // Управление (вызывает PlayerService)
@@ -66,10 +67,8 @@ class SoundTap {
   void startRadio() {
     if (_session == null) return;
     _radio = true;
-    // открываем сразу, даже если смотреть пока некому: с первого байта время
-    // совпадает точно
-    if (_viewers == 0) _sleep();
-    unawaited(_openRadio());
+    _radioAt = _now;
+    if (_viewers > 0) unawaited(_openRadio());
   }
 
   void startFile(String path) {
@@ -83,18 +82,8 @@ class SoundTap {
     _relay.stop();
   }
 
-  /// Анализ больше не нужен, но станция продолжает играть.
-  void pause() {
-    _idle?.cancel();
-    _closeDecoder();
-  }
-
-  /// Продолжить после [pause]. false — станция открыта без ретранслятора.
-  bool resume() {
-    if (!_radio) return false;
-    if (_decoder == null && _viewers > 0) unawaited(_openRadio());
-    return true;
-  }
+  /// Станция играет через ретранслятор, звук для анализа доступен.
+  bool get hasRadio => _radio;
 
   void _reset() {
     _epoch++;
@@ -150,12 +139,11 @@ class SoundTap {
     final epoch = _epoch;
     final relayed = await session.relayed;
     if (epoch != _epoch || _decoder != null) return;
-    final hls = Uri.parse(session.source).path.toLowerCase().endsWith('.m3u8');
+    // у HLS оба потока, открытые почти одновременно, начинают с одного сегмента
+    final together = _now - _radioAt < 3 &&
+        Uri.parse(session.source).path.toLowerCase().endsWith('.m3u8');
     final d = await _start(relayed ? session.tapUrl : session.source, epoch);
-    // свой собственный поток (не через ретранслятор) начат почти одновременно с
-    // основным; у HLS оба начинают с одного сегмента, у остальных время подгоняем
-    if (d == null) return;
-    if (relayed ? session.late : !hls) d.aligned = () => false;
+    d?.aligned = () => relayed ? !session.tapLate : together;
   }
 
   Future<void> _openFile() async {
@@ -362,7 +350,7 @@ class _Decoder {
   }
 
   static double _top(List<(double, double)> l) {
-    if (l.length < 8 || l.last.$1 - l.first.$1 < 2.5) return double.nan;
+    if (l.length < 5 || l.last.$1 - l.first.$1 < 1.2) return double.nan;
     final v = [for (final e in l) e.$2]..sort();
     return v[(v.length * 0.95).floor()];
   }

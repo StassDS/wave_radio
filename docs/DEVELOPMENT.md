@@ -121,6 +121,10 @@ lib/
     pcm_pipe.dart           канал в памяти, по которому libmpv отдаёт звук
     spectrum.dart           спектр, басы, удары
     orphans.dart            Android: закрывает libmpv, оставшийся от прошлого запуска
+  visualizer/
+    live_sound.dart         сглаженный звук для рисования (общий для фона и сцен)
+    visualizer_*.dart       визуализатор на фоне и его пресеты
+    scenes/                 полноэкранные сцены: список, рендерер, подбор чёткости
   main.dart                 точка входа, провайдеры
   models/                   станция, запись, элемент истории
   services/
@@ -141,12 +145,25 @@ lib/
     theme_manager.dart      загрузка тем и картинок, слежение за папкой, импорт
   ui/                       экраны (каталог, избранное, темы, каркас)
   widgets/                  плеер, карточки станций, логотип
+shaders/                    сцены полноэкранного визуализатора (GLSL)
 assets/themes/              встроенные темы (images/ — их картинки)
 docs/                       документация тем для LLM, JSON Schema
 assets/icon/                иконка приложения
 scripts/                    патчи платформ и сборка AppImage / APK / Windows
 .github/workflows/          сборка всех платформ в GitHub Actions
 ```
+
+## Как добавить сцену визуализатора
+
+1. Положите шейдер в `shaders/<id>.frag`. Первой строкой после `precision` подключите `common.glsl`:
+   там звук (`BASS`, `MID`, `TREBLE`, `BEAT`, `uLevel`, `band(x)`), время, путь, поворот и цвета.
+2. Впишите файл в раздел `shaders` в `pubspec.yaml`, а сцену с её цветами — в `VisualScene.all`
+   (`lib/visualizer/scenes/scene.dart`). Кнопки, настройки и тест подхватят её сами.
+3. Посмотреть кадры без запуска программы:
+   `SCENE_SHOTS=<папка> flutter test test/scenes_test.dart`.
+
+Порядок `uniform` в `common.glsl` должен совпадать с `SceneRenderer.render`. Сцене с `feedback: true`
+вторым сэмплером передаётся её прошлый кадр.
 
 ## Тесты
 

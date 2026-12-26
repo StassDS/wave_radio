@@ -1,7 +1,7 @@
 name: wave_radio
 description: Радио-плеер с настраиваемыми темами (Linux, Windows, Android).
 publish_to: "none"
-version: 0.4.3+14
+version: 0.4.4+15
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -27,6 +27,7 @@ dependencies:
   shared_preferences: ^2.3.2
   path_provider: ^2.1.4
   file_selector: ^1.0.3         # выбор картинок для тем
+  wakelock_plus: ^1.2.8         # экран не гаснет в полноэкранном визуализаторе
 
 dev_dependencies:
   flutter_test:
@@ -40,6 +41,12 @@ flutter:
   assets:
     - assets/themes/
     - assets/themes/images/
+  # сцены полноэкранного визуализатора
+  shaders:
+    - shaders/tunnel.frag
+    - shaders/crystal.frag
+    - shaders/swarm.frag
+    - shaders/plasma.frag
 
 # Иконки Android и Windows генерируются командой:
 #   dart run flutter_launcher_icons

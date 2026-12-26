@@ -122,6 +122,22 @@ def patch_android_app_id() -> None:
         print(f"Android: имя приложения {ANDROID_APP_ID}")
 
 
+def patch_android_focus() -> None:
+    """Без рамки вокруг всего экрана при управлении пультом или клавиатурой.
+
+    Android обводит выбранный элемент, а для него вся программа — один элемент.
+    Внутри программы выбранную кнопку подсвечивает сам Flutter.
+    """
+    item = '<item name="android:defaultFocusHighlightEnabled">false</item>'
+    for f in (ROOT / "android/app/src/main/res").glob("values*/styles.xml"):
+        s = read(f)
+        if item in s:
+            continue
+        s = re.sub(r'(<style name="(?:Launch|Normal)Theme"[^>]*>\n)',
+                   lambda m: f"{m.group(1)}        {item}\n", s)
+        write(f, s)
+
+
 def patch_android_signing() -> None:
     gradle = ROOT / "android/app/build.gradle.kts"
     text = read(gradle) if gradle.exists() else ""
@@ -484,6 +500,7 @@ def patch_media_kit() -> None:
 if __name__ == "__main__":
     patch_android()
     patch_android_app_id()
+    patch_android_focus()
     patch_android_signing()
     patch_linux()
     patch_windows()

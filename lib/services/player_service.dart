@@ -290,13 +290,14 @@ class PlayerService extends ChangeNotifier {
         CrashLog.write('подключение: ${s.name} | ${s.url}');
         await _applyAudioOptions();
         if (token != _openToken) return;
-        final url = settings.visualizerEnabled ? await sound.prepareRadio(s.url) : s.url;
+        final relayed = settings.soundAnalysis;
+        final url = relayed ? await sound.prepareRadio(s.url) : s.url;
         if (token != _openToken) return;
         await _player.open(
           Media(url, httpHeaders: const {'User-Agent': 'WaveRadio/0.3'}),
         );
         if (token != _openToken) return;
-        if (settings.visualizerEnabled) sound.startRadio();
+        if (relayed) sound.startRadio();
         _positionTicks = 0;
         _opened = true;
       } catch (e, st) {
@@ -445,7 +446,7 @@ class PlayerService extends ChangeNotifier {
       CrashLog.write('воспроизведение записи: ${r.path}');
       sound.stop();
       await _player.open(Media(r.path));
-      if (token == _openToken && settings.visualizerEnabled) sound.startFile(r.path);
+      if (token == _openToken) sound.startFile(r.path);
     } catch (e, st) {
       CrashLog.error(e, st, where: 'playRecording');
       if (token != _openToken) return;
@@ -735,7 +736,7 @@ class PlayerService extends ChangeNotifier {
   void _onSettingsChanged() {
     if (_visWasOn != settings.visualizerEnabled) {
       _visWasOn = settings.visualizerEnabled;
-      _onVisualizerSwitched();
+      if (settings.visualizerEnabled) needSound();
     }
     if (_rollbackWasOn != settings.rollbackEnabled) {
       _rollbackWasOn = settings.rollbackEnabled;
@@ -762,20 +763,14 @@ class PlayerService extends ChangeNotifier {
     }
   }
 
-  /// Радио проще всего открыть заново: тогда плеер и анализ звука начнут с
-  /// одного места. Во время записи не трогаем, звук подключится со следующей
-  /// станцией.
-  void _onVisualizerSwitched() {
+  /// Визуализатору нужен настоящий звук. В первый раз станцию проще открыть
+  /// заново, через ретранслятор; дальше все станции сразу идут через него.
+  /// Во время записи не трогаем: звук подключится со следующей станцией.
+  void needSound() {
+    if (!settings.soundAnalysis) settings.setSoundAnalysis(true);
     final s = current;
-    if (!settings.visualizerEnabled) {
-      // станция может играть через ретранслятор, поэтому он остаётся до смены
-      sound.pause();
-    } else if (isLocal) {
-      final r = currentRecording;
-      if (r != null) sound.startFile(r.path);
-    } else if (s != null && playing && !cast.connected && !recording && !sound.resume()) {
-      unawaited(_open(s));
-    }
+    if (isLocal || s == null || !playing || cast.connected || recording) return;
+    if (!sound.hasRadio) unawaited(_open(s));
   }
 
   // ------------------------------------------------------------------

@@ -10,6 +10,9 @@ import '../models/station.dart';
 /// Размер буфера потока: меньше — быстрее старт, больше — устойчивее к обрывам.
 enum BufferMode { low, normal, high }
 
+/// Чёткость полноэкранного визуализатора: авто подстраивается под видеокарту.
+enum SceneQuality { auto, low, high }
+
 /// Пользовательские настройки. Хранятся в SharedPreferences.
 class AppSettings extends ChangeNotifier {
   AppSettings(this._prefs) {
@@ -24,6 +27,12 @@ class AppSettings extends ChangeNotifier {
     checkUpdates = _prefs.getBool('check_updates') ?? true;
     rollbackEnabled = _prefs.getBool('rollback_enabled') ?? false;
     visualizerEnabled = _prefs.getBool('visualizer_enabled') ?? false;
+    sceneId = _prefs.getString('scene_id') ?? 'tunnel';
+    sceneThemeColors = _prefs.getBool('scene_theme_colors') ?? false;
+    sceneShuffle = _prefs.getBool('scene_shuffle') ?? false;
+    sceneQuality = SceneQuality.values.asNameMap()[_prefs.getString('scene_quality')] ??
+        SceneQuality.auto;
+    soundAnalysis = _prefs.getBool('sound_analysis') ?? visualizerEnabled;
     visualizerId = _prefs.getString('visualizer_id') ?? 'bars';
     discordEnabled = _prefs.getBool('discord_enabled') ?? false;
     discordAppId = _prefs.getString('discord_app_id') ?? '';
@@ -64,6 +73,16 @@ class AppSettings extends ChangeNotifier {
   /// Визуализатор на фоне.
   bool visualizerEnabled = false;
   String visualizerId = 'bars';
+
+  /// Полноэкранный визуализатор: сцена, цвета темы вместо своих, смена сцен.
+  String sceneId = 'tunnel';
+  bool sceneThemeColors = false;
+  bool sceneShuffle = false;
+  SceneQuality sceneQuality = SceneQuality.auto;
+
+  /// Визуализатором хотя бы раз пользовались: станции открываются через
+  /// ретранслятор, чтобы звук для анализа был под рукой без переподключения.
+  bool soundAnalysis = false;
 
   /// Discord Rich Presence (Linux и Windows).
   bool discordEnabled = false;
@@ -110,6 +129,27 @@ class AppSettings extends ChangeNotifier {
     _prefs.setString('visualizer_id', id);
     notifyListeners();
   }
+
+  void setSceneId(String id) {
+    sceneId = id;
+    _prefs.setString('scene_id', id);
+    notifyListeners();
+  }
+
+  void setSceneThemeColors(bool v) =>
+      _setBool('scene_theme_colors', v, () => sceneThemeColors = v);
+
+  void setSceneShuffle(bool v) =>
+      _setBool('scene_shuffle', v, () => sceneShuffle = v);
+
+  void setSceneQuality(SceneQuality v) {
+    sceneQuality = v;
+    _prefs.setString('scene_quality', v.name);
+    notifyListeners();
+  }
+
+  void setSoundAnalysis(bool v) =>
+      _setBool('sound_analysis', v, () => soundAnalysis = v);
 
   void setDiscordEnabled(bool v) =>
       _setBool('discord_enabled', v, () => discordEnabled = v);

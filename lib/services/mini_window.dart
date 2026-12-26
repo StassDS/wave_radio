@@ -61,6 +61,10 @@ class MiniWindow extends ChangeNotifier {
     }
   }
 
+  static Future<void> setFullScreen(bool on) async {
+    if (supported) await windowManager.setFullScreen(on);
+  }
+
   Future<void> toggle() => active ? leave() : enter();
 
   Future<void> enter() async {

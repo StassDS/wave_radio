@@ -18,6 +18,7 @@ import 'devices_page.dart';
 import 'library_page.dart';
 import '../services/notification_permission.dart';
 import 'recordings_page.dart';
+import 'scene_screen.dart';
 import 'rollback_page.dart';
 import 'visualizers_page.dart';
 import '../visualizer/visualizer_background.dart';
@@ -112,6 +113,11 @@ class _HomeShellState extends State<HomeShell> {
             ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       actions: [
+        IconButton(
+          tooltip: 'Визуализатор на весь экран',
+          icon: const Icon(Icons.auto_awesome),
+          onPressed: () => SceneScreen.open(context),
+        ),
         if (MiniWindow.supported)
           IconButton(
             tooltip: 'Мини-плеер',
