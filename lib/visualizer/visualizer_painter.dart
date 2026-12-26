@@ -2,21 +2,21 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../audio/spectrum.dart';
 import 'visualizer_preset.dart';
 
-/// Рисует визуализатор. [level] 0…1 — текущая громкость, [t] — время в секундах.
-/// Источник звука даёт одну громкость, а не спектр, поэтому «частоты» здесь
-/// имитируются: у каждого элемента своя фаза и скорость, а амплитуду задаёт [level].
+/// Рисует визуализатор. [sound] — что сейчас слышно, [t] — время в секундах.
+/// Элементы слева направо соответствуют частотам от низких к высоким.
 class VisualizerPainter extends CustomPainter {
   VisualizerPainter({
     required this.preset,
-    required this.level,
+    required this.sound,
     required this.t,
     required this.scheme,
   });
 
   final VisualizerPreset preset;
-  final double level;
+  final SoundFrame sound;
   final double t;
   final ColorScheme scheme;
 
@@ -36,11 +36,13 @@ class VisualizerPainter extends CustomPainter {
   }
 
   double _amp(int i, double k) {
-    final s = preset.speed;
-    final w = 0.55 +
-        0.45 * math.sin(t * s * (1.3 + (i * 0.37) % 1.7) + i * 1.7) *
-            math.cos(t * s * 0.6 + i * 0.5);
-    return (level * preset.sensitivity * (0.35 + 0.65 * w.abs()) * k).clamp(0.02, 1.0);
+    final n = preset.count;
+    // круг и зеркальный вид симметричны: басы в середине, верха по краям
+    final p = n < 2 ? 0.0 : i / (n - 1);
+    final x = preset.mirror || preset.type == 'circle' ? (p * 2 - 1).abs() : p;
+    final v = sound.at(x);
+    // квадрат подчёркивает пики: иначе громкая музыка выглядит сплошной стеной
+    return (v * v * preset.sensitivity * k).clamp(0.02, 1.0);
   }
 
   @override
@@ -77,10 +79,14 @@ class VisualizerPainter extends CustomPainter {
         final mid = size.height * (preset.mirror ? 0.5 : 0.75);
         for (var i = 0; i <= n; i++) {
           final x = size.width * i / n;
-          final a = _amp(0, 1) * size.height * 0.25;
+          final a = (0.03 + 0.5 * sound.bass + 0.35 * sound.beat) *
+              preset.sensitivity.clamp(0.1, 2.0) *
+              size.height *
+              0.25;
           final y = mid +
               math.sin(i * 0.25 + t * preset.speed * 2) * a +
-              math.sin(i * 0.09 - t * preset.speed) * a * 0.5;
+              math.sin(i * 0.09 - t * preset.speed) * a * 0.5 +
+              math.sin(i * 1.1 + t * 7) * sound.treble * size.height * 0.02;
           i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
         }
         paint
@@ -118,7 +124,7 @@ class VisualizerPainter extends CustomPainter {
                   ? fy.abs() * size.height
                   : (fy.abs() - drift * 2) % 1.0 * size.height)
               .abs();
-          final r = 2 + _amp(i, 1) * 14;
+          final r = 2 + (_amp(i, 1) + sound.beat * 0.25) * 14;
           paint.color = _color(i, n).withValues(alpha: alpha);
           canvas.drawCircle(Offset(x, y), r, paint);
         }

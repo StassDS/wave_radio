@@ -8,6 +8,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'audio/orphans.dart';
 import 'services/app_settings.dart';
 import 'services/audio_focus.dart';
 import 'services/audio_handler.dart';
@@ -82,6 +83,7 @@ Future<void> _bootstrap() async {
     return true;
   };
   MediaKit.ensureInitialized();
+  MpvOrphans.closeOld();
   await MiniWindow.init();
 
   final prefs = await SharedPreferences.getInstance();

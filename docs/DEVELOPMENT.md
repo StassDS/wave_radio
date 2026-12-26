@@ -115,6 +115,12 @@ read -rs WAVE_KEYSTORE_PASSWORD && export WAVE_KEYSTORE_PASSWORD
 
 ```
 lib/
+  audio/                    настоящий звук для визуализаторов
+    sound_tap.dart          второй, беззвучный libmpv и совмещение со слышимым местом
+    stream_relay.dart       одно соединение со станцией на плеер и анализ
+    pcm_pipe.dart           канал в памяти, по которому libmpv отдаёт звук
+    spectrum.dart           спектр, басы, удары
+    orphans.dart            Android: закрывает libmpv, оставшийся от прошлого запуска
   main.dart                 точка входа, провайдеры
   models/                   станция, запись, элемент истории
   services/

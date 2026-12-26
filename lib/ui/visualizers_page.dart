@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
+import '../audio/spectrum.dart';
 import '../visualizer/visualizer_manager.dart';
 import '../visualizer/visualizer_painter.dart';
 import '../visualizer/visualizer_preset.dart';
@@ -26,7 +27,7 @@ class VisualizersPage extends StatelessWidget {
             title: const Text('Визуализатор на фоне'),
             subtitle: const Text(
               'Анимация за интерфейсом, пока играет музыка. '
-              'Движение условное: с громкостью эфира оно не связано.',
+              'Двигается под звук станции: столбики показывают её спектр.',
             ),
             value: s.visualizerEnabled,
             onChanged: s.setVisualizerEnabled,
@@ -184,7 +185,7 @@ class _EditorDialogState extends State<_EditorDialog>
                         size: Size.infinite,
                         painter: VisualizerPainter(
                           preset: _preset!,
-                          level: 0.7,
+                          sound: SoundFrame.pretend(_anim.value * 1000),
                           t: _anim.value * 1000,
                           scheme: scheme,
                         ),
