@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +20,7 @@ import 'package:wave_radio/services/sync/devices.dart';
 import 'package:wave_radio/theme/theme_manager.dart';
 import 'package:wave_radio/ui/app.dart';
 import 'package:wave_radio/visualizer/visualizer_manager.dart';
+import 'package:wave_radio/widgets/now_playing_panel.dart';
 import 'package:wave_radio/widgets/station_views.dart';
 import 'package:wave_radio/widgets/tv.dart';
 
@@ -152,6 +155,44 @@ void main() {
     await press(LogicalKeyboardKey.arrowDown, 2);
     expect(FocusManager.instance.primaryFocus!.debugLabel, 'rail Настройки',
         reason: 'с последнего пункта меню вниз не уйти');
+
+    // бегунки: «вверх» и «вниз» всегда выводят из них и ничего не меняют
+    bool onSlider() =>
+        FocusManager.instance.primaryFocus!.context!.findAncestorWidgetOfExactType<Slider>() != null;
+    Future<void> toSlider() async {
+      for (var i = 0; i < 10 && !onSlider(); i++) {
+        await press(LogicalKeyboardKey.arrowDown);
+      }
+      expect(onSlider(), isTrue, reason: 'до громкости можно дойти пультом');
+    }
+
+    player
+      ..current = favorites.items.first
+      ..volume = 50
+      ..playing = true;
+    unawaited(player.setVolume(50));
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    player.notifyListeners();
+    await settle();
+    bool inPanel() =>
+        FocusManager.instance.primaryFocus!.context!
+            .findAncestorWidgetOfExactType<NowPlayingPanel>() !=
+        null;
+    for (var i = 0; i < 6 && !inPanel(); i++) {
+      await press(LogicalKeyboardKey.arrowRight);
+    }
+    expect(inPanel(), isTrue);
+    await toSlider();
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(onSlider(), isFalse, reason: 'вверх выводит из громкости');
+    expect(rig.settings.volume, 50);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(onSlider(), isTrue, reason: 'и вниз возвращает на неё');
+    await press(LogicalKeyboardKey.arrowRight);
+    final louder = rig.settings.volume;
+    expect(louder, greaterThan(50), reason: 'вправо — громче');
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(rig.settings.volume, louder, reason: 'вниз громкость не меняет');
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 60));

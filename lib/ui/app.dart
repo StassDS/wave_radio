@@ -29,6 +29,10 @@ class WaveRadioApp extends StatelessWidget {
         final mq = MediaQuery.of(context);
         final content = MediaQuery(
           data: mq.copyWith(
+            // на телевизоре бегунки занимают только «влево» и «вправо»,
+            // иначе из них не выйти пультом
+            navigationMode:
+                DeviceKind.isTv ? NavigationMode.directional : mq.navigationMode,
             textScaler: TextScaler.linear(mq.textScaler.scale(1) * t.fontScale),
           ),
           child: child ?? const SizedBox.shrink(),

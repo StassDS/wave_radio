@@ -19,15 +19,11 @@ class TvScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!DeviceKind.isTv) return child;
-    return MediaQuery(
-      // ползунки занимают только «влево» и «вправо»
-      data: MediaQuery.of(context).copyWith(navigationMode: NavigationMode.directional),
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: _onKey,
-        child: child,
-      ),
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onKey,
+      child: child,
     );
   }
 
