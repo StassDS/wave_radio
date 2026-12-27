@@ -160,6 +160,14 @@ class PlayerService extends ChangeNotifier {
       ? Duration.zero
       : DateTime.now().difference(recordStarted!);
 
+  /// Трек, разделённый на название и исполнителя. Станции пишут их одной
+  /// строкой; без разделителя вся строка считается названием.
+  static ({String title, String? artist}) splitTrack(String track) {
+    final i = track.indexOf(' - ');
+    if (i <= 0 || track.substring(i + 3).trim().isEmpty) return (title: track, artist: null);
+    return (title: track.substring(i + 3).trim(), artist: track.substring(0, i).trim());
+  }
+
   String get statusText {
     if (isLocal) {
       if (error != null) return 'Ошибка воспроизведения';

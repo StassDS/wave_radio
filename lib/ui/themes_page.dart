@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/device_kind.dart';
 import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/theme_decor.dart';
@@ -21,61 +22,63 @@ class ThemesPage extends StatelessWidget {
       padding: themedListPadding(context, const EdgeInsets.all(12)),
       children: [
         // на узком экране кнопки переносятся на вторую строку
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            IconButton(
-              tooltip: 'Обновить список',
-              icon: const Icon(Icons.refresh),
-              onPressed: manager.reload,
-            ),
-            IconButton(
-              tooltip: 'Копировать JSON текущей темы',
-              icon: const Icon(Icons.copy_all_outlined),
-              onPressed: () async {
-                await manager.copyToClipboard(current);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('JSON темы скопирован')),
-                  );
-                }
-              },
-            ),
-            FilledButton.tonalIcon(
-              onPressed: () => onEdit(current),
-              icon: const Icon(Icons.palette_outlined),
-              label: const Text('Редактор'),
-            ),
-            FilledButton.tonalIcon(
-              onPressed: () => _import(context),
-              icon: const Icon(Icons.download),
-              label: const Text('Импорт JSON'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Папка своих тем:', style: TextStyle(color: muted)),
-                const SizedBox(height: 4),
-                SelectableText(manager.userDirPath),
-                const SizedBox(height: 6),
-                Text(
-                  'Положите туда .json (и картинки темы) — тема появится в списке. '
-                  'Изменения файлов подхватываются на лету.',
-                  style: TextStyle(color: muted, fontSize: 12),
+        if (!DeviceKind.isTv) ...[
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              IconButton(
+                  tooltip: 'Обновить список',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: manager.reload,
+                ),
+                IconButton(
+                  tooltip: 'Копировать JSON текущей темы',
+                  icon: const Icon(Icons.copy_all_outlined),
+                  onPressed: () async {
+                    await manager.copyToClipboard(current);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('JSON темы скопирован')),
+                      );
+                    }
+                  },
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => onEdit(current),
+                  icon: const Icon(Icons.palette_outlined),
+                  label: const Text('Редактор'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => _import(context),
+                  icon: const Icon(Icons.download),
+                  label: const Text('Импорт JSON'),
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Папка своих тем:', style: TextStyle(color: muted)),
+                    const SizedBox(height: 4),
+                    SelectableText(manager.userDirPath),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Положите туда .json (и картинки темы) — тема появится в списке. '
+                      'Изменения файлов подхватываются на лету.',
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
           ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
+        ],
         for (final t in manager.themes) ...[
           _ThemeTile(
             theme: t,
@@ -178,7 +181,8 @@ class _ThemeTile extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (selected) Icon(Icons.check_circle, color: scheme.primary),
-            IconButton(
+            if (!DeviceKind.isTv)
+              IconButton(
               tooltip: theme.builtIn ? 'Создать копию и изменить' : 'Изменить',
               icon: const Icon(Icons.edit_outlined),
               onPressed: () =>

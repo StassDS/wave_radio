@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/player_service.dart';
 import '../services/sync/device_manager.dart';
 import '../theme/theme_manager.dart';
+import 'device_icon.dart';
 
 /// Кнопка «Воспроизвести на…» в панели «Сейчас играет».
 class OutputChip extends StatelessWidget {
@@ -95,9 +96,7 @@ class _OutputSheet extends StatelessWidget {
               ),
             for (final d in online)
               ListTile(
-                leading: Icon(d.platform == 'android'
-                    ? Icons.smartphone
-                    : Icons.computer),
+                leading: Icon(deviceIcon(d.platform)),
                 title: Text(d.name),
                 subtitle: Text(canSend
                     ? 'Передать текущую станцию сюда'
@@ -127,9 +126,7 @@ class _OutputSheet extends StatelessWidget {
             for (final d in cast.devices)
               ListTile(
                 leading: Icon(
-                  player.castDeviceName == d.name
-                      ? Icons.cast_connected
-                      : Icons.cast,
+                  castIcon(d, connected: player.castDeviceName == d.name),
                   color: player.castDeviceName == d.name ? scheme.primary : null,
                 ),
                 title: Text(d.name),

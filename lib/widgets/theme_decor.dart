@@ -12,6 +12,9 @@ import '../theme/theme_images.dart';
 import '../theme/theme_manager.dart';
 import 'theme_painters.dart';
 
+/// За сколько адаптивная тема переходит к цветам новой обложки.
+const kAdaptiveFade = Duration(milliseconds: 900);
+
 /// Фон всего окна: цвет или градиент темы и картинка поверх них.
 class ThemeBackdrop extends StatelessWidget {
   const ThemeBackdrop({super.key, required this.theme});
@@ -57,7 +60,8 @@ class ThemeBackdrop extends StatelessWidget {
     }
 
     return RepaintBoundary(
-      child: DecoratedBox(
+      child: AnimatedContainer(
+        duration: theme.adaptive ? kAdaptiveFade : Duration.zero,
         decoration: BoxDecoration(
           color: theme.background,
           gradient: theme.hasGradient

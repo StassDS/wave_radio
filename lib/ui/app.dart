@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/device_kind.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/theme_decor.dart';
+import '../widgets/tv.dart';
 import 'home_shell.dart';
 import 'scene_screen.dart';
 
 class WaveRadioApp extends StatelessWidget {
   const WaveRadioApp({super.key});
+
+  static final _tvFocus = TvFocusObserver();
 
   @override
   Widget build(BuildContext context) {
@@ -16,7 +20,10 @@ class WaveRadioApp extends StatelessWidget {
     return MaterialApp(
       title: 'Волна',
       debugShowCheckedModeBanner: false,
-      theme: t.toThemeData(),
+      theme: DeviceKind.isTv ? tvTheme(t.toThemeData()) : t.toThemeData(),
+      // у адаптивной темы цвета переливаются вместе со сменой обложки
+      themeAnimationDuration: t.adaptive ? kAdaptiveFade : kThemeAnimationDuration,
+      navigatorObservers: [_tvFocus],
       // Масштаб шрифта темы и фон (градиент, картинка) рисуются над/под навигатором.
       builder: (context, child) {
         final mq = MediaQuery.of(context);
@@ -35,7 +42,7 @@ class WaveRadioApp extends StatelessWidget {
               builder: (_, hidden, __) =>
                   hidden ? const ColoredBox(color: Colors.black) : ThemeBackdrop(theme: t),
             ),
-            content,
+            TvScope(child: content),
           ],
         );
       },

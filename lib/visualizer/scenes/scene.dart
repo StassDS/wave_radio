@@ -7,6 +7,7 @@ class VisualScene {
     required this.name,
     required this.colors,
     this.feedback = false,
+    this.smooth = false,
   });
 
   final String id;
@@ -18,6 +19,9 @@ class VisualScene {
   /// Шейдер рисует поверх своего прошлого кадра.
   final bool feedback;
 
+  /// Полёт камеры: звук сглаживается сильнее, иначе вся картина дёргается.
+  final bool smooth;
+
   String get asset => 'shaders/$id.frag';
 
   static const all = [
@@ -25,6 +29,7 @@ class VisualScene {
       id: 'tunnel',
       name: 'Тоннель',
       colors: [Color(0xFF00C8FF), Color(0xFF7A2BFF), Color(0xFFFF2E88)],
+      smooth: true,
     ),
     VisualScene(
       id: 'crystal',
@@ -35,6 +40,7 @@ class VisualScene {
       id: 'swarm',
       name: 'Рой',
       colors: [Color(0xFFFF7A1A), Color(0xFFFF2D55), Color(0xFF2DE2E6)],
+      smooth: true,
     ),
     VisualScene(
       id: 'plasma',

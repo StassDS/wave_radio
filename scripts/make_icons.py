@@ -2,12 +2,12 @@
 """Рисует иконку приложения (нужен Pillow: pip install pillow).
 
 Создаёт в assets/icon/: icon.png (1024), icon_foreground.png (для адаптивной
-иконки Android) и icon_256.png (для AppImage). Готовые файлы лежат в проекте,
+иконки Android), icon_256.png (для AppImage) и tv_banner.png (меню Android TV). Готовые файлы лежат в проекте,
 скрипт нужен только если хотите поменять рисунок.
 """
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 OUT = Path(__file__).resolve().parent.parent / "assets" / "icon"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -64,5 +64,23 @@ icon.resize((256, 256), Image.LANCZOS).save(OUT / "icon_256.png")
 fg = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 waves(ImageDraw.Draw(fg), scale=0.62)
 fg.resize((1024, 1024), Image.LANCZOS).save(OUT / "icon_foreground.png")
+
+# Карточка 16:9 для меню Android TV: волны и название
+W, H = 1280, 720
+banner = gradient(W, (79, 107, 237), (142, 227, 200)).crop((0, (W - H) // 2, W, (W + H) // 2))
+sign = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+waves(ImageDraw.Draw(sign), scale=0.9)
+sign = sign.resize((420, 420), Image.LANCZOS)
+banner.paste(sign, (90, 150), sign)
+for name in ("segoeuib.ttf", "DejaVuSans-Bold.ttf", "arialbd.ttf"):
+    try:
+        font = ImageFont.truetype(name, 190)
+        break
+    except OSError:
+        continue
+else:
+    raise SystemExit("Нет жирного шрифта с кириллицей для tv_banner.png")
+ImageDraw.Draw(banner).text((530, H // 2), "Волна", font=font, fill="white", anchor="lm")
+banner.resize((640, 360), Image.LANCZOS).save(OUT / "tv_banner.png")
 
 print("Иконки сохранены в", OUT)

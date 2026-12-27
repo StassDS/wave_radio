@@ -68,7 +68,15 @@ const _directionNames = <String, String>{
 
 /// Раздел редактора «Картинка на фоне». Меняет `backgroundImage` в [draft].
 class BackgroundImageEditor extends StatelessWidget {
-  const BackgroundImageEditor({super.key, required this.draft, required this.change});
+  const BackgroundImageEditor({
+    super.key,
+    required this.draft,
+    required this.change,
+    required this.onAdded,
+  });
+
+  /// Картинку выбрали: можно предложить цвета под неё.
+  final void Function(String src) onAdded;
 
   final Map<String, dynamic> draft;
   final void Function(VoidCallback) change;
@@ -103,6 +111,7 @@ class BackgroundImageEditor extends StatelessWidget {
                       ThemeBackgroundImage.parse({'src': src, 'opacity': 0.4})!.toJson();
                 }
               });
+              onAdded(src);
             },
           ),
           if (bg != null) ...[
@@ -140,7 +149,15 @@ class BackgroundImageEditor extends StatelessWidget {
 
 /// Раздел редактора «Картинки и рисунки». Меняет список `objects` в [draft].
 class ObjectsEditor extends StatelessWidget {
-  const ObjectsEditor({super.key, required this.draft, required this.change});
+  const ObjectsEditor({
+    super.key,
+    required this.draft,
+    required this.change,
+    required this.onAdded,
+  });
+
+  /// Картинку выбрали: можно предложить цвета под неё.
+  final void Function(String src) onAdded;
 
   final Map<String, dynamic> draft;
   final void Function(VoidCallback) change;
@@ -173,7 +190,9 @@ class ObjectsEditor extends StatelessWidget {
                   ? null
                   : () async {
                       final src = await _pickImage(context);
-                      if (src != null) change(() => o['src'] = src);
+                      if (src == null) return;
+                      change(() => o['src'] = src);
+                      onAdded(src);
                     },
             ),
             if (_single(o) case final part?) ...[
@@ -282,6 +301,7 @@ class ObjectsEditor extends StatelessWidget {
                       ...?draft['objects'] as List?,
                       ThemeObject.parse({'src': src})!.toJson(),
                     ]);
+                onAdded(src);
               },
             ),
             ListTile(

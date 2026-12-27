@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +6,7 @@ import '../services/player_service.dart';
 import '../services/sync/device_manager.dart';
 import '../services/sync/devices.dart';
 import '../services/sync/protocol.dart';
+import '../widgets/device_icon.dart';
 import '../widgets/remote_now_playing.dart';
 import '../widgets/theme_decor.dart';
 
@@ -53,8 +53,7 @@ class _DevicesPageState extends State<DevicesPage> {
           child: Column(
             children: [
               ListTile(
-                leading: Icon(
-                    _isMobile ? Icons.smartphone : Icons.computer),
+                leading: Icon(deviceIcon(platformName())),
                 title: Text(registry.myName),
                 subtitle: Text(manager.started
                     ? 'Порт ${manager.port} · другие устройства видят его в сети'
@@ -79,8 +78,7 @@ class _DevicesPageState extends State<DevicesPage> {
               children: [
                 for (final f in nearby)
                   ListTile(
-                    leading: Icon(
-                        f.platform == 'android' ? Icons.smartphone : Icons.computer),
+                    leading: Icon(deviceIcon(f.platform)),
                     title: Text(f.name),
                     subtitle: Text('${f.host} · нажмите, чтобы привязать'),
                     onTap: () => _enterCode(context, manager, f.host, f.port, f.name),
@@ -156,9 +154,7 @@ class _DevicesPageState extends State<DevicesPage> {
               for (final c in player.cast.devices)
                 ListTile(
                   leading: Icon(
-                    player.castDeviceName == c.name
-                        ? Icons.cast_connected
-                        : Icons.cast,
+                    castIcon(c, connected: player.castDeviceName == c.name),
                     color: player.castDeviceName == c.name ? scheme.primary : null,
                   ),
                   title: Text(c.name),
@@ -183,7 +179,6 @@ class _DevicesPageState extends State<DevicesPage> {
     );
   }
 
-  bool get _isMobile => defaultTargetPlatform == TargetPlatform.android;
 
   Future<void> _rename(BuildContext context, DeviceRegistry registry) async {
     final c = TextEditingController(text: registry.myName);
@@ -377,7 +372,7 @@ class _PairedCard extends StatelessWidget {
               leading: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Icon(device.platform == 'android' ? Icons.smartphone : Icons.computer),
+                  Icon(deviceIcon(device.platform)),
                   Positioned(
                     right: -3,
                     bottom: -3,

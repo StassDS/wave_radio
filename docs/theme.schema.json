@@ -7,6 +7,7 @@
     "name": { "type": "string", "minLength": 1 },
     "author": { "type": "string" },
     "brightness": { "enum": ["dark", "light"], "default": "dark" },
+    "adaptive": { "type": "boolean", "default": false },
     "colors": {
       "type": "object",
       "properties": {

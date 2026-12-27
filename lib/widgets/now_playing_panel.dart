@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/recording.dart';
 import '../models/station.dart';
+import '../services/device_kind.dart';
 import '../services/favorites_store.dart';
 import '../services/player_service.dart';
 import '../theme/theme_manager.dart';
@@ -12,6 +13,7 @@ import 'output_picker.dart';
 import 'recording_info.dart';
 import 'station_info.dart';
 import 'station_logo.dart';
+import 'tv.dart';
 
 /// Открывает панель «Сейчас играет» шторкой (для телефона).
 Future<void> showNowPlayingSheet(BuildContext context) {
@@ -72,7 +74,9 @@ class NowPlayingPanel extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                'Нажмите ▶ у любой станции',
+                DeviceKind.isTv
+                    ? 'Наведите на неё и нажмите «OK».\nУдержание «OK» откроет меню.'
+                    : 'Нажмите ▶ у любой станции',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: muted),
               ),
@@ -85,7 +89,10 @@ class NowPlayingPanel extends StatelessWidget {
     final rec = player.currentRecording;
     return LayoutBuilder(
       builder: (context, c) {
-        final art = (c.maxWidth - 96).clamp(120.0, 240.0).toDouble();
+        // на телевизоре кнопки должны быть видны без прокрутки
+        final art = DeviceKind.isTv
+            ? 132.0
+            : (c.maxWidth - 96).clamp(120.0, 240.0).toDouble();
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: player.isLocal && rec != null
@@ -262,47 +269,51 @@ class NowPlayingPanel extends StatelessWidget {
         for (final e in player.history.take(30))
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: scheme.onSurface.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(
-                  (theme.radius * 0.6).clamp(0.0, 20.0).toDouble(),
+            // пульт проходит по трекам, иначе историю не прокрутить
+            child: TvCard(
+              radius: (theme.radius * 0.6).clamp(0.0, 20.0).toDouble(),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.onSurface.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(
+                    (theme.radius * 0.6).clamp(0.0, 20.0).toDouble(),
+                  ),
                 ),
-              ),
-              child: Row(
-                children: [
-                  if (e.coverUrl != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: Image.network(
-                        e.coverUrl!,
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            const SizedBox(width: 44, height: 44),
+                child: Row(
+                  children: [
+                    if (e.coverUrl != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Image.network(
+                          e.coverUrl!,
+                          width: 44,
+                          height: 44,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              const SizedBox(width: 44, height: 44),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${e.station} · ${_hm(e.time)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: muted),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 10),
                   ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${e.station} · ${_hm(e.time)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/app_settings.dart';
+import '../services/device_kind.dart';
 import '../services/update_service.dart';
 
 /// Проверка обновлений. [manual] — нажата кнопка: сообщать и об отсутствии
@@ -46,8 +47,15 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   String? _error;
 
   Future<void> _open(String url) async {
-    final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    if (!ok && mounted) setState(() => _error = 'Не удалось открыть ссылку');
+    var ok = false;
+    try {
+      ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok && mounted) {
+      setState(() => _error = DeviceKind.isTv
+          ? 'На телевизоре нет браузера. Скачайте файл на другом устройстве: $url'
+          : 'Не удалось открыть ссылку');
+    }
   }
 
   Future<void> _install() async {

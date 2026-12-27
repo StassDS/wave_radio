@@ -10,6 +10,7 @@ import '../theme/theme_manager.dart';
 import 'station_info.dart';
 import 'station_logo.dart';
 import 'theme_decor.dart';
+import 'tv.dart';
 
 void playStation(BuildContext context, Station s) {
   context.read<PlayerService>().play(s);
@@ -119,60 +120,65 @@ class StationTile extends StatelessWidget {
       (p) => p.current?.id == station.id,
     );
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(theme.radius),
-        side: BorderSide(
-          color: isCurrent
-              ? scheme.primary.withValues(alpha: 0.6)
-              : Colors.transparent,
-          width: 1.5,
-        ),
-      ),
-      child: InkWell(
-        onTap: () => tapStation(context, station),
-        onLongPress: () => showStationMenu(context, station),
-        onSecondaryTap: () => showStationMenu(context, station),
-        child: SizedBox(
-          height: 68,
-          child: Row(
-            children: [
-              if (theme.showArtwork)
-                StationLogo(station: station, size: 68, flush: true)
-              else
-                const SizedBox(width: 16),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      station.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      station.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (!library) FavoriteButton(station: station),
-              StationPlayButton(station: station),
-              const SizedBox(width: 12),
-            ],
+    return TvCard(
+      radius: theme.radius,
+      onPress: () => tapStation(context, station),
+      onMenu: () => showStationMenu(context, station),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(theme.radius),
+          side: BorderSide(
+            color: isCurrent
+                ? scheme.primary.withValues(alpha: 0.6)
+                : Colors.transparent,
+            width: 1.5,
           ),
         ),
+        child: InkWell(
+          onTap: () => tapStation(context, station),
+          onLongPress: () => showStationMenu(context, station),
+          onSecondaryTap: () => showStationMenu(context, station),
+          child: SizedBox(
+            height: 68,
+            child: Row(
+              children: [
+                if (theme.showArtwork)
+                  StationLogo(station: station, size: 68, flush: true)
+                else
+                  const SizedBox(width: 16),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        station.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        station.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!library) FavoriteButton(station: station),
+                StationPlayButton(station: station),
+                const SizedBox(width: 12),
+              ],
+            ),
+          ),
+      ),
       ),
     );
   }
@@ -196,59 +202,64 @@ class StationCard extends StatelessWidget {
       (p) => p.current?.id == station.id && p.playing,
     );
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(theme.radius),
-        side: BorderSide(
-          color: isCurrent ? scheme.primary : Colors.transparent,
-          width: 2,
-        ),
-      ),
-      child: InkWell(
-        onTap: () => tapStation(context, station),
-        onLongPress: () => showStationMenu(context, station),
-        onSecondaryTap: () => showStationMenu(context, station),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Stack(
-                  children: [
-                    Center(child: StationLogo(station: station, size: 84)),
-                    if (!library)
-                      Positioned(
-                        top: 0,
-                        right: 0,
-                        child: FavoriteButton(station: station),
-                      ),
-                    if (isPlaying)
-                      Positioned(
-                        top: 8,
-                        left: 8,
-                        child: Icon(Icons.graphic_eq, color: scheme.primary),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                station.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                station.subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
-            ],
+    return TvCard(
+      radius: theme.radius,
+      onPress: () => tapStation(context, station),
+      onMenu: () => showStationMenu(context, station),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(theme.radius),
+          side: BorderSide(
+            color: isCurrent ? scheme.primary : Colors.transparent,
+            width: 2,
           ),
         ),
+        child: InkWell(
+          onTap: () => tapStation(context, station),
+          onLongPress: () => showStationMenu(context, station),
+          onSecondaryTap: () => showStationMenu(context, station),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Center(child: StationLogo(station: station, size: 84)),
+                      if (!library)
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: FavoriteButton(station: station),
+                        ),
+                      if (isPlaying)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Icon(Icons.graphic_eq, color: scheme.primary),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  station.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  station.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+      ),
       ),
     );
   }
@@ -256,7 +267,15 @@ class StationCard extends StatelessWidget {
 
 /// Кнопка play/stop конкретной станции.
 class StationPlayButton extends StatelessWidget {
-  const StationPlayButton({super.key, required this.station, this.size = 44});
+  const StationPlayButton({
+    super.key,
+    required this.station,
+    this.size = 44,
+    this.round = false,
+  });
+
+  /// Круглая кнопка в цвет темы, одинаковая в эфире и на паузе (мини-плеер).
+  final bool round;
 
   final Station station;
   final double size;
@@ -274,14 +293,15 @@ class StationPlayButton extends StatelessWidget {
           ((p.buffering && !p.playing) || p.reconnecting),
     );
 
+    final filled = active || round;
     return IconButton(
       tooltip: active ? 'Остановить' : 'Играть',
       style: IconButton.styleFrom(
         fixedSize: Size.square(size),
         backgroundColor:
-            active ? scheme.primary : scheme.onSurface.withValues(alpha: 0.08),
-        foregroundColor: active ? scheme.onPrimary : scheme.onSurface,
-        shape: RoundedRectangleBorder(
+            filled ? scheme.primary : scheme.onSurface.withValues(alpha: 0.08),
+        foregroundColor: filled ? scheme.onPrimary : scheme.onSurface,
+        shape: round ? const CircleBorder() : RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             (theme.radius * 0.6).clamp(0.0, 16.0).toDouble(),
           ),

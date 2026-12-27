@@ -56,6 +56,15 @@ class FavoritesStore extends ChangeNotifier {
 
   bool isFavorite(String id) => _items.any((s) => s.id == id);
 
+  /// Соседняя станция в избранном по кругу: [by] = 1 — следующая, -1 — прошлая.
+  /// null — переключаться не на что.
+  Station? neighbour(String? id, int by) {
+    if (_items.isEmpty) return null;
+    final now = _items.indexWhere((s) => s.id == id);
+    if (now >= 0 && _items.length == 1) return null;
+    return _items[now < 0 ? (by > 0 ? 0 : _items.length - 1) : (now + by) % _items.length];
+  }
+
   int _now() => DateTime.now().millisecondsSinceEpoch;
 
   void toggle(Station s) {

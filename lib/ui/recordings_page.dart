@@ -9,6 +9,7 @@ import '../theme/theme_manager.dart';
 import '../widgets/now_playing_art.dart';
 import '../widgets/recording_info.dart';
 import '../widgets/theme_decor.dart';
+import '../widgets/tv.dart';
 
 /// Вкладка «Записи»: сохранённые треки для повторного прослушивания.
 class RecordingsPage extends StatefulWidget {
@@ -136,6 +137,35 @@ class _RecordingTile extends StatelessWidget {
     await store.remove(recording);
   }
 
+  /// Меню записи на телевизоре: открывается удержанием «OK».
+  Future<void> _menu(BuildContext context) => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: context.read<ThemeManager>().current.solidSurface,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('О записи'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showRecordingInfo(context, recording);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Удалить'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _delete(context);
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeManager>().current;
@@ -158,119 +188,124 @@ class _RecordingTile extends StatelessWidget {
       r.station,
     ].join(' · ');
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(theme.radius),
-        side: BorderSide(
-          color: isCurrent
-              ? scheme.primary.withValues(alpha: 0.6)
-              : Colors.transparent,
-          width: 1.5,
-        ),
-      ),
-      child: InkWell(
-        onTap: () => _play(context),
-        child: SizedBox(
-          height: 76,
-          child: Row(
-            children: [
-              if (theme.showArtwork)
-                NowPlayingArt(
-                  station: _blank,
-                  coverUrl: r.cover,
-                  size: 76,
-                  flush: true,
-                  fallbackIcon: Icons.music_note,
-                )
-              else
-                const SizedBox(width: 16),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      r.displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      source,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: muted),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: statusColor.withValues(alpha: 0.7),
-                              ),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              r.statusLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  TextStyle(fontSize: 11, color: statusColor),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            '${formatDuration(r.duration)} · '
-                            '${formatDateTime(r.recordedAt)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: muted),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: isPlaying ? 'Пауза' : 'Играть',
-                style: IconButton.styleFrom(
-                  backgroundColor: isPlaying
-                      ? scheme.primary
-                      : scheme.onSurface.withValues(alpha: 0.08),
-                  foregroundColor:
-                      isPlaying ? scheme.onPrimary : scheme.onSurface,
-                ),
-                onPressed: () => _play(context),
-                icon: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                ),
-              ),
-              PopupMenuButton<String>(
-                clipBehavior: Clip.antiAlias,
-                onSelected: (v) {
-                  if (v == 'info') showRecordingInfo(context, r);
-                  if (v == 'delete') _delete(context);
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'info', child: Text('О записи')),
-                  PopupMenuItem(value: 'delete', child: Text('Удалить')),
-                ],
-              ),
-            ],
+    return TvCard(
+      radius: theme.radius,
+      onPress: () => _play(context),
+      onMenu: () => _menu(context),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(theme.radius),
+          side: BorderSide(
+            color: isCurrent
+                ? scheme.primary.withValues(alpha: 0.6)
+                : Colors.transparent,
+            width: 1.5,
           ),
         ),
+        child: InkWell(
+          onTap: () => _play(context),
+          child: SizedBox(
+            height: 76,
+            child: Row(
+              children: [
+                if (theme.showArtwork)
+                  NowPlayingArt(
+                    station: _blank,
+                    coverUrl: r.cover,
+                    size: 76,
+                    flush: true,
+                    fallbackIcon: Icons.music_note,
+                  )
+                else
+                  const SizedBox(width: 16),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        source,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: muted),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: statusColor.withValues(alpha: 0.7),
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                r.statusLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style:
+                                    TextStyle(fontSize: 11, color: statusColor),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              '${formatDuration(r.duration)} · '
+                              '${formatDateTime(r.recordedAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: muted),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: isPlaying ? 'Пауза' : 'Играть',
+                  style: IconButton.styleFrom(
+                    backgroundColor: isPlaying
+                        ? scheme.primary
+                        : scheme.onSurface.withValues(alpha: 0.08),
+                    foregroundColor:
+                        isPlaying ? scheme.onPrimary : scheme.onSurface,
+                  ),
+                  onPressed: () => _play(context),
+                  icon: Icon(
+                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  clipBehavior: Clip.antiAlias,
+                  onSelected: (v) {
+                    if (v == 'info') showRecordingInfo(context, r);
+                    if (v == 'delete') _delete(context);
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'info', child: Text('О записи')),
+                    PopupMenuItem(value: 'delete', child: Text('Удалить')),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ),
       ),
     );
   }

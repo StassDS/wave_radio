@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'image_palette.dart';
 import 'radio_theme.dart';
 import 'theme_images.dart';
 
@@ -17,6 +18,7 @@ class ThemeManager extends ChangeNotifier {
   ThemeManager(this._prefs);
 
   final SharedPreferences _prefs;
+  bool _disposed = false;
   static const _prefKey = 'theme_id';
 
   List<WaveTheme> themes = [];
@@ -84,14 +86,83 @@ class ThemeManager extends ChangeNotifier {
   /// Тема-черновик из редактора: пока она задана, показывается вместо выбранной.
   WaveTheme? _preview;
 
+  /// Тема, которая показана сейчас. У адаптивной цвета взяты с обложки.
   WaveTheme get current {
-    final p = _preview;
-    if (p != null) return p;
-    if (themes.isEmpty) return WaveTheme.fallback();
-    return themes.firstWhere(
-      (t) => t.id == _currentId,
-      orElse: () => themes.first,
-    );
+    final base = _preview ?? selected;
+    final palette = _coverPalette;
+    if (!base.adaptive || palette == null) return base;
+    if (identical(base, _adaptedFrom) && _adapted != null) return _adapted!;
+    final j = base.toJson();
+    palette.apply(j, dark: base.brightness == Brightness.dark);
+    _adaptedFrom = base;
+    return _adapted = WaveTheme.fromJson(base.id, j, builtIn: base.builtIn);
+  }
+
+  ImagePalette? _coverPalette;
+  WaveTheme? _adaptedFrom;
+  WaveTheme? _adapted;
+  String? _cover;
+  bool _coverIsLogo = false;
+  String? _coverStation;
+
+  /// Картинка, с которой взяты цвета сейчас, и та, что читается.
+  String? _coverDone;
+  String? _coverPlan;
+  Timer? _coverWait;
+
+  /// Сколько ждать обложку следующего трека, прежде чем перейти к логотипу.
+  static const coverGap = Duration(seconds: 5);
+
+  /// Что показано в плеере: обложка трека (ссылка или файл), а без неё логотип
+  /// станции. Картинка разбирается, только если выбрана адаптивная тема.
+  void followCover({String? cover, String? logo, String? station}) {
+    final has = cover != null && cover.isNotEmpty;
+    final next = has ? cover : (logo ?? '');
+    if (next == _cover && station == _coverStation) return;
+    // между треками обложка на секунды пропадает: цвета не должны мигать
+    final gap = !has && !_coverIsLogo && station == _coverStation && _coverPalette != null;
+    _cover = next;
+    _coverIsLogo = !has;
+    _coverStation = station;
+    _updateCover(gap ? coverGap : Duration.zero);
+  }
+
+  void _updateCover([Duration wait = Duration.zero]) {
+    final cover = _cover;
+    if (cover == null || !(_preview ?? selected).adaptive) return;
+    if (cover == _coverPlan) return;
+    _coverWait?.cancel();
+    _coverPlan = cover;
+    if (cover == _coverDone) return;
+    if (wait == Duration.zero) {
+      unawaited(_readCover(cover));
+    } else {
+      _coverWait = Timer(wait, () => unawaited(_readCover(cover)));
+    }
+  }
+
+  Future<void> _readCover(String cover) async {
+    ImagePalette? palette;
+    if (cover.isNotEmpty) {
+      final ImageProvider image =
+          cover.startsWith('http') ? NetworkImage(cover) : FileImage(File(cover));
+      // логотипы станций бывают огромными, целиком они не нужны
+      palette = await ImagePalette.of(_coverIsLogo
+          ? ResizeImage(image, width: 256, height: 256, policy: ResizeImagePolicy.fit)
+          : image);
+    }
+    if (_disposed || cover != _coverPlan) return; // пока читали, сменился трек
+    _coverDone = cover;
+    _coverPalette = palette;
+    _adapted = _adaptedFrom = null;
+    notifyListeners();
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    // выбрали адаптивную тему, когда музыка уже играет
+    _updateCover();
   }
 
   /// Выбранная пользователем тема (без учёта черновика редактора).
@@ -356,6 +427,8 @@ class ThemeManager extends ChangeNotifier {
   void dispose() {
     _watch?.cancel();
     _debounce?.cancel();
+    _coverWait?.cancel();
+    _disposed = true;
     super.dispose();
   }
 }

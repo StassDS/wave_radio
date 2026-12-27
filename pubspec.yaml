@@ -1,7 +1,7 @@
 name: wave_radio
-description: Радио-плеер с настраиваемыми темами (Linux, Windows, Android).
+description: Радио-плеер с настраиваемыми темами (Linux, Windows, Android, Android TV).
 publish_to: "none"
-version: 0.4.4+15
+version: 0.4.5+16
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -21,6 +21,7 @@ dependencies:
   url_launcher: ^6.3.0
   window_manager: ^0.4.3
   crypto: ^3.0.3
+  material_color_utilities: any  # цвета темы по обложке; версию задаёт сам Flutter
   ffi: ^2.1.0                    # канал со звуком для визуализаторов
   multicast_dns: ^0.3.2
   provider: ^6.1.2

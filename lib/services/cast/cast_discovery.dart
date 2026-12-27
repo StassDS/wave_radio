@@ -12,6 +12,7 @@ class CastDevice {
     required this.model,
     required this.host,
     required this.port,
+    this.hasScreen = false,
   });
 
   final String id;
@@ -19,6 +20,9 @@ class CastDevice {
   final String model;
   final String host;
   final int port;
+
+  /// Телевизор или приставка, а не колонка.
+  final bool hasScreen;
 }
 
 /// Поиск Chromecast и колонок Google Cast в сети по mDNS (`_googlecast._tcp`).
@@ -33,6 +37,9 @@ class CastDiscovery {
       // через каждый адаптер отдельно.
       final interfaces = await usableInterfaces(InternetAddressType.IPv4);
       await Future.wait(interfaces.map((i) => _scanOn(i, timeout, out)));
+      // приставка сама умеет Chromecast и нашла бы саму себя
+      final own = {for (final i in interfaces) ...i.addresses.map((a) => a.address)};
+      out.removeWhere((_, d) => own.contains(d.host));
     } catch (e) {
       CrashLog.write('cast: поиск устройств: $e');
     }
@@ -159,6 +166,7 @@ class CastDiscovery {
     var name = domain.split('._googlecast').first;
     var model = '';
     var id = host;
+    var hasScreen = false;
     await for (final TxtResourceRecord txt in client.lookup<TxtResourceRecord>(
       ResourceRecordQuery.text(domain),
       timeout: t,
@@ -170,10 +178,13 @@ class CastDiscovery {
         final v = line.substring(i + 1);
         if (k == 'fn' && v.isNotEmpty) name = v;
         if (k == 'md') model = v;
+        // возможности устройства: младший бит — умеет показывать видео
+        if (k == 'ca') hasScreen = (int.tryParse(v) ?? 0).isOdd;
         if (k == 'id' && v.isNotEmpty) id = v;
       }
       break;
     }
-    return CastDevice(id: id, name: name, model: model, host: host, port: port);
+    return CastDevice(
+        id: id, name: name, model: model, host: host, port: port, hasScreen: hasScreen);
   }
 }

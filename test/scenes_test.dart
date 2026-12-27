@@ -41,16 +41,18 @@ Future<double> _light(SceneRenderer r, String name) async {
 void main() {
   final (w, h) = _shots == null ? (96, 54) : (640, 360);
 
-  for (final scene in VisualScene.all) {
-    testWidgets('сцена «${scene.name}» рисуется и слышит звук', (tester) async {
+  for (final (scene, lite) in [
+    for (final s in VisualScene.all) ...[(s, false), (s, true)],
+  ]) {
+    testWidgets('сцена «${scene.name}»${lite ? ' облегчённо' : ''} рисуется и слышит звук', (tester) async {
       await tester.runAsync(() async {
         Future<double> play(String name, SoundFrame Function(int) sound) async {
           final r = await SceneRenderer.load(scene);
           for (var i = 0; i < 100; i++) {
             r.advance(sound(i), 1 / 20);
-            if (scene.feedback || i == 99) r.render(sound(i), scene.colors, w, h);
+            if (scene.feedback || i == 99) r.render(scene.colors, w, h, lite: lite);
           }
-          final v = await _light(r, '${scene.id}_$name');
+          final v = await _light(r, '${scene.id}_$name${lite ? '_lite' : ''}');
           r.dispose();
           return v;
         }
@@ -61,6 +63,34 @@ void main() {
         expect(loud, greaterThan(quiet * 1.2), reason: 'громко — ярче');
         expect(loud, lessThan(190), reason: 'не засвечено');
       });
+    });
+  }
+
+  // «Тоннель» и «Рой» — полёт камеры: удары не должны его дёргать
+  for (final scene in VisualScene.all.where((s) => s.smooth)) {
+    test('«${scene.name}» летит без рывков', () async {
+      final r = await SceneRenderer.load(scene);
+      const dt = 1 / 60;
+      var travel = 0.0, spin = 0.0, speed = 0.0, turn = 0.0;
+      var jolt = 0.0, twist = 0.0, slow = 99.0, fast = 0.0;
+      for (var i = 0; i < 900; i++) {
+        // удар два раза в секунду, между ударами тише
+        final beat = i % 30 < 12 ? 1 - (i % 30) / 12 : 0.0;
+        r.advance(_loud(beat), dt);
+        final v = (r.travel - travel) / dt, w = (r.spin - spin) / dt;
+        if (i > 300) {
+          jolt = jolt > (v - speed).abs() ? jolt : (v - speed).abs();
+          twist = twist > (w - turn).abs() ? twist : (w - turn).abs();
+          slow = slow < v ? slow : v;
+          fast = fast > v ? fast : v;
+        }
+        (travel, spin, speed, turn) = (r.travel, r.spin, v, w);
+      }
+      // раньше удар менял скорость полёта на 1,3 и поворота на 1,6 за один кадр
+      expect(jolt, lessThan(0.02));
+      expect(twist, lessThan(0.06));
+      expect(fast - slow, greaterThan(0.01), reason: 'ритм всё ещё слышен');
+      r.dispose();
     });
   }
 
@@ -87,5 +117,30 @@ void main() {
     expect(w * h, closeTo(1.0e6, 5000));
     expect(w / h, closeTo(1080 / 2400, 0.01));
     expect(fast.fit(300, 200), (300, 200), reason: 'крупнее экрана не рисуем');
+  });
+
+  test('на слабой видеокарте включается экономный режим', () {
+    // время кадра растёт с размером картинки, облегчённая сцена втрое быстрее
+    void run(SceneBudget b, double msPerMegapixel, int frames) {
+      for (var i = 0; i < frames; i++) {
+        final ms = b.pixels / 1e6 * msPerMegapixel / (b.saving ? 6 : 1);
+        b.frame((ms < 16.7 ? 16.7 : ms) / 1000);
+      }
+    }
+
+    final weak = SceneBudget(quality: SceneQuality.auto, mobile: true);
+    run(weak, 600, 3000);
+    expect(weak.saving, isTrue);
+    expect(weak.pixels, greaterThan(0.08e6));
+
+    final box = SceneBudget(quality: SceneQuality.auto, mobile: true, tv: true);
+    expect(box.saving, isTrue, reason: 'на ТВ начинаем осторожно');
+    run(box, 1500, 3000);
+    expect(box.saving, isTrue);
+
+    final strong = SceneBudget(quality: SceneQuality.auto, mobile: true, tv: true);
+    run(strong, 5, 6000);
+    expect(strong.saving, isFalse, reason: 'мощной приставке экономия не нужна');
+    expect(strong.pixels, greaterThan(1e6));
   });
 }

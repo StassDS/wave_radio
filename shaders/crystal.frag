@@ -28,6 +28,10 @@ const float SHARDS = 18.0;
 
 // Кольцо обломков; y — громкость ближайшего.
 vec2 shards(vec3 p) {
+  // кольцо лежит между двумя сферами: вне их точный расчёт не нужен
+  float r = length(p);
+  float away = max(1.85 - r, r - 3.55);
+  if (away > 0.3) return vec2(away, 0.0);
   p.yz = rot(0.42 + 0.12 * sin(uTime * 0.2)) * p.yz;
   p.xz = rot(uTime * 0.18 + uSpin * 0.5) * p.xz;
   float a = atan(p.z, p.x) / 6.28318 * SHARDS;
@@ -42,7 +46,10 @@ vec2 shards(vec3 p) {
   return vec2(sdBox(p, vec3(0.09, 0.08 + 0.55 * v * v, 0.09)), v);
 }
 
-float map(vec3 p) { return min(shape(p) * 0.72, shards(p).x * 0.85); }
+float map(vec3 p, out float s) {
+  s = shape(p);
+  return min(s * 0.72, shards(p).x * 0.85);
+}
 
 // Звёзды и туманность в направлении d.
 vec3 sky(vec3 d) {
@@ -70,27 +77,28 @@ void main() {
   vec3 up = cross(fw, rt);
   vec3 rd = normalize(fw * 1.45 + rt * uv.x + up * uv.y);
 
-  float t = 1.2, d = 0.0, near = 9.0;
+  float t = 1.2, d = 0.0, s0 = 0.0, near = 9.0;
+  float limit = mix(64.0, 30.0, uLite), eps = mix(0.0025, 0.006, uLite);
   bool hit = false;
   for (int i = 0; i < 64; i++) {
-    d = map(ro + rd * t);
-    near = min(near, shape(ro + rd * t));
-    if (d < 0.0025 * t) { hit = true; break; }
+    d = map(ro + rd * t, s0);
+    near = min(near, s0);
+    if (d < eps * t) { hit = true; break; }
     t += d;
-    if (t > 10.0) break;
+    if (t > mix(10.0, 8.5, uLite) || float(i) >= limit) break;
   }
 
   vec3 col = sky(rd);
   if (hit) {
     vec3 p = ro + rd * t;
     vec2 e = vec2(0.012, 0.0);
-    vec3 n = normalize(vec3(map(p + e.xyy), map(p + e.yxy), map(p + e.yyx)) - map(p));
+    vec3 n = normalize(vec3(map(p + e.xyy, s0), map(p + e.yxy, s0), map(p + e.yyx, s0)) - map(p, s0));
     float fres = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
     vec3 lig = normalize(vec3(0.6, 0.8, 0.3));
     float dif = max(dot(n, lig), 0.0);
     float spec = pow(max(dot(reflect(rd, n), lig), 0.0), 40.0);
     vec2 s = shards(p);
-    if (s.x < 0.02) {
+    if (s.x < shape(p)) {
       vec3 c = ramp(s.y * 0.35 + 0.15);
       col = c * (0.12 + 0.5 * dif + 1.7 * s.y * s.y) + spec * 0.5;
     } else {

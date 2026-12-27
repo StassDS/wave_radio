@@ -31,32 +31,15 @@ class WindowChrome {
     }
   }
 
-  static Color _barColor(WaveTheme t) {
-    final c = t.hasGradient ? t.gradient.first : t.background;
-    return c.withValues(alpha: 1);
-  }
-
   static void _applyAndroid(WaveTheme t) {
-    final bg = _barColor(t);
-    final darkBg = ThemeData.estimateBrightnessForColor(bg) == Brightness.dark;
-    final icons = darkBg ? Brightness.light : Brightness.dark;
     _applyMode();
-    SystemChrome.setSystemUIOverlayStyle(
-      SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: icons,
-        statusBarBrightness: darkBg ? Brightness.dark : Brightness.light,
-        systemNavigationBarColor: t.solidSurface.withValues(alpha: 1),
-        systemNavigationBarIconBrightness: icons,
-        systemNavigationBarDividerColor: Colors.transparent,
-      ),
-    );
+    SystemChrome.setSystemUIOverlayStyle(t.systemBars);
   }
 
   static Future<void> _applyLinux(WaveTheme t, bool enabled) async {
     final args = enabled
         ? <String, String>{
-            'background': _hex(_barColor(t)),
+            'background': _hex(t.topColor),
             'foreground': _hex(t.text),
           }
         : null;

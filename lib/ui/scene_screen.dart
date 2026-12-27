@@ -11,6 +11,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../models/station.dart';
 import '../services/app_settings.dart';
 import '../services/crash_log.dart';
+import '../services/device_kind.dart';
 import '../services/favorites_store.dart';
 import '../services/mini_window.dart';
 import '../services/player_service.dart';
@@ -20,6 +21,7 @@ import '../visualizer/scenes/scene.dart';
 import '../visualizer/scenes/scene_renderer.dart';
 import '../widgets/now_playing_art.dart';
 import '../widgets/now_playing_panel.dart';
+import '../widgets/tv.dart';
 
 /// Визуализатор на весь экран. Плеер вызывается поверх нажатием, движением
 /// мыши или любой кнопкой пульта и сам прячется.
@@ -76,7 +78,7 @@ class _SceneScreenState extends State<SceneScreen>
   late final PlayerService _player = context.read<PlayerService>();
   late final AppSettings _settings = context.read<AppSettings>();
   late final LiveSound _sound = LiveSound(_player);
-  late SceneBudget _budget = _newBudget();
+  final Map<String, SceneBudget> _budgets = {};
   final ValueNotifier<int> _frame = ValueNotifier(0);
   final FocusNode _keys = FocusNode(debugLabel: 'scene');
   final FocusScopeNode _barFocus = FocusScopeNode(debugLabel: 'scene player');
@@ -101,8 +103,13 @@ class _SceneScreenState extends State<SceneScreen>
   Timer? _hide;
   Offset? _mouse;
 
-  SceneBudget _newBudget() =>
-      SceneBudget(quality: _settings.sceneQuality, mobile: Platform.isAndroid);
+  SceneBudget _budgetFor(VisualScene s) => _budgets[s.id] ??= SceneBudget(
+        quality: _settings.sceneQuality,
+        mobile: Platform.isAndroid,
+        tv: DeviceKind.isTv,
+        // след прошлых кадров гаснет по кадрам: реже рисовать нельзя
+        canSave: !s.feedback,
+      );
 
   @override
   void initState() {
@@ -159,7 +166,7 @@ class _SceneScreenState extends State<SceneScreen>
   }
 
   void _onSettings() {
-    if (_settings.sceneQuality != _budget.quality) _budget = _newBudget();
+    _budgets.removeWhere((_, b) => b.quality != _settings.sceneQuality);
     _wanted = VisualScene.byId(_settings.sceneId);
   }
 
@@ -210,15 +217,16 @@ class _SceneScreenState extends State<SceneScreen>
       if (s.beat > 0.7 || r.age > _nextShuffle + 15) _shuffle();
     }
 
-    _budget.frame(real);
+    final budget = _budgetFor(r.scene)..frame(real);
     _pending += dt;
-    if (++_skipped < _every(r.scene)) return;
+    if (++_skipped < _every(r.scene) * (budget.saving ? 2 : 1)) return;
     final step = _pending;
     _pending = 0;
     _skipped = 0;
-    final (w, h) = _budget.fit(_physical.width, _physical.height);
+    final (w, h) = budget.fit(_physical.width, _physical.height);
     r.advance(s, step);
-    r.render(s, _settings.sceneThemeColors ? _colors : r.scene.colors, w, h);
+    r.render(_settings.sceneThemeColors ? _colors : r.scene.colors, w, h,
+        lite: budget.saving);
     _frame.value++;
   }
 
@@ -258,7 +266,12 @@ class _SceneScreenState extends State<SceneScreen>
     // с пульта сразу попадаем на кнопку «Играть»
     if (on) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _bar) _playFocus.requestFocus();
+        if (!mounted || !_bar) return;
+        if (_playFocus.canRequestFocus) {
+          _playFocus.requestFocus();
+        } else {
+          _barFocus.nextFocus(); // включать нечего, «Играть» недоступна
+        }
       });
     } else {
       _keys.requestFocus();
@@ -307,11 +320,8 @@ class _SceneScreenState extends State<SceneScreen>
 
   /// Соседняя станция из избранного.
   void _station(int by) {
-    final all = context.read<FavoritesStore>().items;
-    if (all.isEmpty) return;
-    final now = all.indexWhere((s) => s.id == _player.current?.id);
-    final next = now < 0 ? (by > 0 ? 0 : all.length - 1) : (now + by) % all.length;
-    unawaited(_player.play(all[next]));
+    final next = context.read<FavoritesStore>().neighbour(_player.current?.id, by);
+    if (next != null) unawaited(_player.play(next));
   }
 
   Future<void> _openPlayer() async {
@@ -327,11 +337,12 @@ class _SceneScreenState extends State<SceneScreen>
     _colors = [theme.primary, theme.secondary, theme.tertiary];
     _refreshRate = View.of(context).display.refreshRate;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final dark = ThemeData(
+    final base = ThemeData(
       colorScheme: ColorScheme.fromSeed(
           seedColor: theme.primary, brightness: Brightness.dark),
       fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
     );
+    final dark = DeviceKind.isTv ? tvTheme(base) : base;
 
     return Theme(
       data: dark,
@@ -414,16 +425,7 @@ class _ScenePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final img = state._renderer?.image;
-    if (img == null) return;
-    canvas.drawImageRect(
-      img,
-      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-      Offset.zero & size,
-      Paint()
-        ..filterQuality = FilterQuality.low
-        ..color = Color.fromRGBO(0, 0, 0, state._light),
-    );
+    state._renderer?.paint(canvas, Offset.zero & size, state._light);
   }
 
   @override
@@ -468,7 +470,9 @@ class SceneControls extends StatelessWidget {
           top: top,
           bottom: !top,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(12, top ? 10 : 36, 12, top ? 36 : 14),
+            padding: DeviceKind.isTv
+                ? EdgeInsets.fromLTRB(36, top ? 24 : 48, 36, top ? 48 : 26)
+                : EdgeInsets.fromLTRB(12, top ? 10 : 36, 12, top ? 36 : 14),
             child: child,
           ),
         ),
@@ -547,7 +551,7 @@ class SceneControls extends StatelessWidget {
             icon: const Icon(Icons.skip_previous_rounded),
           ),
           const SizedBox(width: 6),
-          _play(player, scheme),
+          _play(player, scheme, hasFavorites),
           const SizedBox(width: 6),
           IconButton(
             tooltip: 'Следующая станция из избранного',
@@ -567,28 +571,33 @@ class SceneControls extends StatelessWidget {
           Expanded(child: info),
           const SizedBox(width: 16),
           buttons,
-          const SizedBox(width: 12),
-          const Icon(Icons.volume_up, size: 20),
-          SizedBox(
-            width: 150,
-            child: Slider(
-              value: player.volume.clamp(0.0, 100.0).toDouble(),
-              max: 100,
-              onChanged: player.setVolume,
+          // на телевизоре громкость меняет сам пульт
+          if (!DeviceKind.isTv) ...[
+            const SizedBox(width: 12),
+            const Icon(Icons.volume_up, size: 20),
+            SizedBox(
+              width: 150,
+              child: Slider(
+                value: player.volume.clamp(0.0, 100.0).toDouble(),
+                max: 100,
+                onChanged: player.setVolume,
+              ),
             ),
-          ),
+          ],
         ],
       );
     });
   }
 
-  Widget _play(PlayerService player, ColorScheme scheme) {
+  Widget _play(PlayerService player, ColorScheme scheme, bool hasFavorites) {
     final loading = (player.buffering && !player.playing) || player.reconnecting;
     return IconButton.filled(
       focusNode: playFocus,
       tooltip: player.isActive ? 'Остановить' : 'Играть',
       iconSize: 32,
-      onPressed: player.current == null ? null : player.toggle,
+      onPressed: player.current != null
+          ? player.toggle
+          : (hasFavorites ? () => onStation(1) : null),
       icon: loading
           ? SizedBox(
               width: 32,

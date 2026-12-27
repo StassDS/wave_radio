@@ -7,6 +7,7 @@ import '../models/station.dart';
 import '../services/sync/device_manager.dart';
 import '../services/sync/devices.dart';
 import '../theme/theme_manager.dart';
+import 'device_icon.dart';
 import 'now_playing_art.dart';
 
 /// Главный экран: что сейчас играет на привязанных устройствах, с пультом и
@@ -113,7 +114,7 @@ class _RemoteCard extends StatelessWidget {
                       Row(
                         children: [
                           Icon(
-                            device.platform == 'android' ? Icons.smartphone : Icons.computer,
+                            deviceIcon(device.platform),
                             size: 14,
                             color: scheme.primary,
                           ),

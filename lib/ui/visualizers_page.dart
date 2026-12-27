@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
+import '../services/device_kind.dart';
 import '../audio/spectrum.dart';
 import '../visualizer/visualizer_manager.dart';
 import '../visualizer/visualizer_painter.dart';
@@ -156,12 +157,15 @@ class VisualizersPage extends StatelessWidget {
             Text('${e.key}: ${e.value}',
                 style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
         ],
-        const SizedBox(height: 8),
-        FilledButton.icon(
-          onPressed: () => _edit(context, m, s, null),
-          icon: const Icon(Icons.add),
-          label: const Text('Добавить визуализатор'),
-        ),
+        // код визуализатора пультом не написать
+        if (!DeviceKind.isTv) ...[
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: () => _edit(context, m, s, null),
+            icon: const Icon(Icons.add),
+            label: const Text('Добавить визуализатор'),
+          ),
+        ],
         const SizedBox(height: 8),
         Text('Файлы лежат в папке: ${m.dirPath}',
             style: TextStyle(color: muted, fontSize: 12)),

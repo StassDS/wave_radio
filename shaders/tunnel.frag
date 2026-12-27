@@ -13,8 +13,7 @@ vec2 bend(float z) {
 const float SECTORS = 20.0;
 
 // Номер плиты и её громкость.
-vec3 plate(vec3 p) {
-  vec2 q = p.xy - bend(p.z);
+vec3 plate(vec3 p, vec2 q) {
   float a = atan(q.x, -q.y) / 6.28318 + 0.5 + p.z * 0.004;
   float s = floor(a * SECTORS);
   float row = floor(p.z / 1.1);
@@ -25,12 +24,15 @@ vec3 plate(vec3 p) {
 
 float map(vec3 p) {
   vec2 q = p.xy - bend(p.z);
-  vec3 k = plate(p);
+  // дальше этой границы плиты не выдвигаются: их можно не считать
+  float room = 2.35 - 0.85 - length(q);
+  if (room > 0.12) return room;
+  vec3 k = plate(p, q);
   float gapA = min(k.x, 1.0 - k.x);
   float gapZ = fract(p.z / 1.1);
   gapZ = min(gapZ, 1.0 - gapZ);
   float raise = smoothstep(0.03, 0.12, min(gapA, gapZ));
-  return 2.35 - length(q) - raise * (0.1 + 0.85 * k.z);
+  return 2.35 - length(q) - raise * (0.1 + 0.75 * k.z);
 }
 
 void main() {
@@ -41,23 +43,26 @@ void main() {
   vec3 rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw));
   vec3 up = cross(fw, rt);
   uv = rot(uSpin * 0.35 + sin(uTime * 0.17) * 0.4) * uv;
-  vec3 rd = normalize(fw * (1.05 - 0.2 * BEAT) + rt * uv.x + up * uv.y);
+  vec3 rd = normalize(fw * (1.05 - 0.09 * BEAT) + rt * uv.x + up * uv.y);
 
   float t = 0.4, d = 0.0;
+  // облегчённо: короче тоннель, шаги крупнее и их меньше
+  float far = mix(46.0, 30.0, uLite), stride = mix(0.62, 0.86, uLite);
+  float limit = mix(56.0, 26.0, uLite);
   vec3 glow = vec3(0.0);
   for (int i = 0; i < 56; i++) {
     vec3 p = ro + rd * t;
     d = map(p);
-    if (d < 0.004 * t || t > 46.0) break;
+    if (d < 0.004 * t || t > far || float(i) >= limit) break;
     // световые кольца летят навстречу
     float ring = abs(fract((p.z - uTime * 6.0) / 16.0) - 0.5) * 16.0;
     glow += ramp(floor((p.z - uTime * 6.0) / 16.0) * 0.27) * 0.02 *
-            (0.35 + 2.4 * BEAT) / (0.25 + ring * ring * 0.8 + d * 2.0);
-    t += d * 0.62;
+            (0.4 + 1.5 * BEAT) / (0.25 + ring * ring * 0.8 + d * 2.0);
+    t += d * stride;
   }
 
   vec3 p = ro + rd * t;
-  vec3 k = plate(p);
+  vec3 k = plate(p, p.xy - bend(p.z));
   vec2 e = vec2(0.02, 0.0);
   vec3 n = normalize(vec3(map(p + e.xyy), map(p + e.yxy), map(p + e.yyx)) - map(p));
   float fog = exp(-t * 0.075);
@@ -72,7 +77,7 @@ void main() {
   col *= fog;
 
   // свет в конце тоннеля
-  col += mix(uB, uC, 0.5 + 0.5 * sin(uTime * 0.3)) * (1.0 - fog) * (0.05 + 0.4 * BASS + 0.3 * BEAT);
+  col += mix(uB, uC, 0.5 + 0.5 * sin(uTime * 0.3)) * (1.0 - fog) * (0.05 + 0.4 * BASS + 0.2 * BEAT);
   col += glow * (0.6 + 0.6 * uLevel);
   fragColor = finish(col);
 }

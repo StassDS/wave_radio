@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/station.dart';
+import '../theme/image_palette.dart';
 import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
 import '../widgets/color_picker.dart';
@@ -220,6 +222,111 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     );
   }
 
+  /// Меняет цвета темы под картинку [src]. Под фон подстраивается и яркость
+  /// темы, а картинка в углу окна её не меняет.
+  Future<void> _colorsFrom(String src) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final provider = _manager.image(WaveTheme.fromJson('preview', _d), src);
+    final palette = provider == null ? null : await ImagePalette.of(provider);
+    if (!mounted) return;
+    if (palette == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Не удалось прочитать картинку')),
+      );
+      return;
+    }
+    final bg = _d['backgroundImage'];
+    final behind = bg is Map && bg['src'] == src;
+    _change(() {
+      _d.remove('adaptive'); // иначе подобранные цвета закроет обложка
+      palette.apply(
+        _d,
+        dark: behind ? !palette.isLight : _d['brightness'] != 'light',
+      );
+    });
+  }
+
+  void _offerColors(String src) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: const Text('Подобрать цвета темы под эту картинку?'),
+        duration: const Duration(seconds: 8),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Подобрать',
+          onPressed: () {
+            if (mounted) unawaited(_colorsFrom(src));
+          },
+        ),
+      ));
+  }
+
+  Widget _autoColors() {
+    final theme = WaveTheme.fromJson('preview', _d);
+    final behind = theme.backgroundImage?.src;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final src in theme.images)
+            if (_manager.image(theme, src) case final image?)
+              ListTile(
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image(
+                    image: image,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined),
+                  ),
+                ),
+                title: Text(src == behind ? 'Под картинку на фоне' : 'Под картинку'),
+                subtitle: Text(src, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.auto_fix_high),
+                onTap: () => _colorsFrom(src),
+              ),
+          ListTile(
+            leading: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: theme.background,
+                gradient: theme.hasGradient ? LinearGradient(colors: theme.gradient) : null,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white24),
+              ),
+            ),
+            title: Text(theme.hasGradient ? 'Под градиент' : 'Под цвет фона'),
+            subtitle: const Text('Фон останется, изменятся карточки, кнопки и текст'),
+            trailing: const Icon(Icons.auto_fix_high),
+            onTap: () => _change(() {
+              _d.remove('adaptive');
+              ImagePalette.applyToBackground(_d);
+            }),
+          ),
+          SwitchListTile(
+            title: const Text('Всегда по обложке'),
+            subtitle: const Text(
+              'Цвета меняются вместе с обложкой трека. '
+              'Записанные ниже видны, пока обложки нет',
+            ),
+            value: theme.adaptive,
+            onChanged: (on) => _change(() {
+              if (on) {
+                _d['adaptive'] = true;
+              } else {
+                _d.remove('adaptive');
+              }
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _save() async {
     final err = await _manager.saveTheme(_d, replaceId: widget.replaceId);
     if (!mounted) return;
@@ -294,6 +401,8 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
             ),
           ),
         ),
+        _section('Подобрать цвета'),
+        _autoColors(),
         _section('Цвета'),
         Card(
           clipBehavior: Clip.antiAlias,
@@ -351,9 +460,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           ),
         ),
         _section('Картинка на фоне'),
-        BackgroundImageEditor(draft: _d, change: _change),
+        BackgroundImageEditor(draft: _d, change: _change, onAdded: _offerColors),
         _section('Картинки и рисунки'),
-        ObjectsEditor(draft: _d, change: _change),
+        ObjectsEditor(draft: _d, change: _change, onAdded: _offerColors),
         _section('Частицы'),
         ParticlesEditor(draft: _d, change: _change),
         _section('Форма и шрифт'),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../device_kind.dart';
 import 'protocol.dart';
 
 /// Привязанное устройство: общий секрет и последний известный адрес.
@@ -63,6 +64,7 @@ class FoundDevice {
 }
 
 String platformName() {
+  if (DeviceKind.isTv) return 'tv';
   if (Platform.isAndroid) return 'android';
   if (Platform.isWindows) return 'windows';
   if (Platform.isLinux) return 'linux';
@@ -112,7 +114,11 @@ class DeviceRegistry extends ChangeNotifier {
       host = Platform.localHostname;
     } catch (_) {}
     if (host.isEmpty || host == 'localhost') {
-      host = Platform.isAndroid ? 'Телефон' : 'Компьютер';
+      host = DeviceKind.isTv
+          ? 'Телевизор'
+          : Platform.isAndroid
+              ? 'Телефон'
+              : 'Компьютер';
     }
     return '$host ${id.substring(0, 3)}';
   }

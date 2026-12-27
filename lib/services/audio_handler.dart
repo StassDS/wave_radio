@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 
+import 'favorites_store.dart';
 import 'player_service.dart';
 
 /// Мост между PlayerService и системой: Android (уведомление, экран блокировки,
@@ -9,8 +11,9 @@ import 'player_service.dart';
 /// (системные медиа-элементы). Показывает станцию, трек, обложку и сколько
 /// времени уже слушается эта станция.
 class WaveAudioHandler extends BaseAudioHandler {
-  WaveAudioHandler(this._player) {
+  WaveAudioHandler(this._player, this._favorites) {
     _player.addListener(_sync);
+    _favorites.addListener(_sync);
     // Раз в минуту обновляем подпись «Слушаете: …» (позицию системы считают сами).
     Timer.periodic(const Duration(minutes: 1), (_) => _refreshItem());
     // Системная полоса перемотки сама считает время от последней точки: после
@@ -56,6 +59,9 @@ class WaveAudioHandler extends BaseAudioHandler {
   }
 
   final PlayerService _player;
+  final FavoritesStore _favorites;
+
+  static const _favorite = 'favorite';
   String? _itemKey;
   String? _stateKey;
 
@@ -96,11 +102,17 @@ class WaveAudioHandler extends BaseAudioHandler {
       _itemKey = itemKey;
       final art = _player.coverUrl ?? (s.favicon.isEmpty ? null : s.favicon);
       final track = _player.nowPlaying;
+      // на карточке Android всего две строки: название и под ним исполнитель
+      // со станцией. Остальные системы показывают станцию отдельно.
+      final parts =
+          Platform.isAndroid && track != null ? PlayerService.splitTrack(track) : null;
       mediaItem.add(
         MediaItem(
           id: s.url,
-          title: track ?? s.name,
-          artist: track == null ? null : s.name,
+          title: parts?.title ?? track ?? s.name,
+          artist: track == null
+              ? null
+              : [if (parts?.artist case final a?) a, s.name].join(' · '),
           album: _player.isLocal
               ? null
               : (listened.inSeconds < 5
@@ -119,7 +131,10 @@ class WaveAudioHandler extends BaseAudioHandler {
 
     final active = _player.isActive;
     final buffering = (_player.buffering && !_player.playing) || _player.reconnecting;
-    final stateKey = '$active|$buffering|${_player.playing}|$_stationId';
+    final fav = _favorites.isFavorite(s.id);
+    // соседние станции есть, только если в избранном есть куда переключаться
+    final skip = !_player.isLocal && _favorites.neighbour(s.id, 1) != null;
+    final stateKey = '$active|$buffering|${_player.playing}|$_stationId|$fav|$skip';
     if (stateKey != _stateKey) {
       _stateKey = stateKey;
       _sentPosition = _player.isLocal ? _player.position.value : listened;
@@ -127,12 +142,28 @@ class WaveAudioHandler extends BaseAudioHandler {
       playbackState.add(
         PlaybackState(
           controls: [
+            if (skip) MediaControl.skipToPrevious,
             active ? MediaControl.pause : MediaControl.play,
-            MediaControl.stop,
+            if (skip) MediaControl.skipToNext,
+            if (Platform.isAndroid && !_player.isLocal)
+              MediaControl.custom(
+                androidIcon:
+                    fav ? 'drawable/ic_media_favorite' : 'drawable/ic_media_favorite_border',
+                label: fav ? 'Убрать из избранного' : 'В избранное',
+                name: _favorite,
+              ),
+            if (Platform.isAndroid)
+              const MediaControl(
+                androidIcon: 'drawable/ic_media_close',
+                label: 'Остановить',
+                action: MediaAction.stop,
+              )
+            else
+              MediaControl.stop,
           ],
           systemActions:
               _player.isLocal ? const {MediaAction.seek} : const <MediaAction>{},
-          androidCompactActionIndices: const [0],
+          androidCompactActionIndices: skip ? const [0, 1, 2] : const [0],
           processingState: buffering
               ? AudioProcessingState.buffering
               : AudioProcessingState.ready,
@@ -154,6 +185,24 @@ class WaveAudioHandler extends BaseAudioHandler {
   @override
   Future<void> pause() async {
     if (_player.isActive) await _player.toggle();
+  }
+
+  @override
+  Future<void> skipToNext() => _skip(1);
+
+  @override
+  Future<void> skipToPrevious() => _skip(-1);
+
+  Future<void> _skip(int by) async {
+    if (_player.isLocal) return;
+    final next = _favorites.neighbour(_player.current?.id, by);
+    if (next != null) await _player.play(next);
+  }
+
+  @override
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    final s = _player.current;
+    if (name == _favorite && s != null && !_player.isLocal) _favorites.toggle(s);
   }
 
   @override

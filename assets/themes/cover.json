@@ -1,0 +1,18 @@
+{
+  "name": "По обложке",
+  "author": "Wave Radio",
+  "brightness": "dark",
+  "adaptive": true,
+  "colors": {
+    "background": "#0E1116",
+    "surface": "#CC1D222B",
+    "primary": "#9DB8FF",
+    "secondary": "#F2B8D0",
+    "text": "#ECEFF6",
+    "textMuted": "#A3ABBB"
+  },
+  "gradient": ["#0E1116", "#26304A"],
+  "shape": { "radius": 22 },
+  "typography": { "fontScale": 1.0, "fontFamily": null },
+  "layout": { "stationView": "list", "playerBar": "floating", "showArtwork": true }
+}

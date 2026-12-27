@@ -19,7 +19,7 @@ COLOR_KEYS = ["background", "surface", "primary", "secondary", "text", "textMute
 KNOWN = {
     "name", "author", "brightness", "colors", "gradient",
     "shape", "typography", "layout", "backgroundImage", "objects",
-    "particles",
+    "particles", "adaptive",
 }
 IMAGE_RE = re.compile(r'^(?!\.)(?!.*\.\.)[^\\/:*?"<>|\x00-\x1f]+\.(png|jpe?g|gif|webp|bmp)$', re.I)
 ANCHORS = ("topLeft", "top", "topRight", "left", "center", "right",

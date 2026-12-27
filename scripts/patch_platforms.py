@@ -6,7 +6,7 @@
 media_kit: отключает Lua-скрипты libmpv (см. patch_media_kit) — без этого на
          Linux с системным libmpv+LuaJIT программа падает с SIGSEGV.
 Android: интернет, http-потоки, фоновое воспроизведение (audio_service),
-         название приложения, подпись постоянным ключом.
+         название приложения, подпись постоянным ключом, Android TV.
 Linux:   цвет заголовка окна из Dart (канал wave_radio/window), название
          и размер окна.
 """
@@ -82,6 +82,16 @@ STAT_ICON = """<?xml version="1.0" encoding="utf-8"?>
         android:pathData="M3,10h2v4H3zM7,6h2v12H7zM11,3h2v18h-2zM15,7h2v10h-2zM19,10h2v4h-2z" />
 </vector>
 """
+
+
+
+# Кнопки карточки плеера в шторке. Свой «крестик»: стандартный «стоп» —
+# большой белый квадрат, который выглядит как ошибка загрузки значка.
+MEDIA_ICONS = {
+    "ic_media_favorite": "M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z",
+    "ic_media_favorite_border": "M16.5,3c-1.74,0 -3.41,0.81 -4.5,2.09C10.91,3.81 9.24,3 7.5,3 4.42,3 2,5.42 2,8.5c0,3.78 3.4,6.86 8.55,11.54L12,21.35l1.45,-1.32C18.6,15.36 22,12.28 22,8.5 22,5.42 19.58,3 16.5,3zM12.1,18.55l-0.1,0.1 -0.1,-0.1C7.14,14.24 4,11.39 4,8.5 4,6.5 5.5,5 7.5,5c1.54,0 3.04,0.99 3.57,2.36h1.87C13.46,5.99 14.96,5 16.5,5c2,0 3.5,1.5 3.5,3.5 0,2.89 -3.14,5.74 -7.9,10.05z",
+    "ic_media_close": "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
+}
 
 
 # Постоянный ключ берётся из переменных окружения: путь к файлу и пароль. Без них
@@ -162,6 +172,66 @@ def patch_android_signing() -> None:
     print("Android: build.gradle.kts — подпись постоянным ключом")
 
 
+# Спрашивает у системы, телевизор ли это (см. lib/services/device_kind.dart).
+MAIN_ACTIVITY = """
+import android.content.Context
+import android.app.UiModeManager
+import android.content.res.Configuration
+import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : AudioServiceActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "wave_radio/device")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "isTv") result.success(isTv()) else result.notImplemented()
+            }
+    }
+
+    private fun isTv(): Boolean {
+        val mode = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        return mode.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature("android.software.leanback")
+    }
+}
+"""
+
+
+def patch_android_tv() -> None:
+    """Android TV: значок в меню телевизора и установка без сенсорного экрана."""
+    manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
+    if not manifest.exists():
+        return
+    text = original = read(manifest)
+    for feature in ("android.software.leanback", "android.hardware.touchscreen"):
+        if feature not in text:
+            text = text.replace(
+                "<application",
+                f'<uses-feature android:name="{feature}" android:required="false" />\n    <application',
+                1,
+            )
+    if "LEANBACK_LAUNCHER" not in text:
+        text, n = re.subn(
+            r'(\s*)<category android:name="android.intent.category.LAUNCHER"\s*/>',
+            r'\g<0>\1<category android:name="android.intent.category.LEANBACK_LAUNCHER"/>',
+            text,
+            count=1,
+        )
+        if not n:
+            sys.exit("Android: не нашёл LAUNCHER в AndroidManifest.xml")
+    if "android:banner" not in text:
+        text = text.replace("<application", '<application android:banner="@drawable/tv_banner"', 1)
+    if text != original:
+        write(manifest, text)
+        print("Android: поддержка Android TV")
+
+    banner = ROOT / "android/app/src/main/res/drawable-xxxhdpi/tv_banner.png"
+    banner.parent.mkdir(parents=True, exist_ok=True)
+    banner.write_bytes((ROOT / "assets/icon/tv_banner.png").read_bytes())
+
+
 def patch_android() -> None:
     manifest = ROOT / "android/app/src/main/AndroidManifest.xml"
     if not manifest.exists():
@@ -204,6 +274,11 @@ def patch_android() -> None:
     icon = ROOT / "android/app/src/main/res/drawable/ic_stat_wave.xml"
     icon.parent.mkdir(parents=True, exist_ok=True)
     write(icon, STAT_ICON)
+    for name, path in MEDIA_ICONS.items():
+        write(
+            icon.parent / f"{name}.xml",
+            re.sub(r'pathData="[^"]+"', f'pathData="{path}"', STAT_ICON),
+        )
 
     # Эти иконки упоминаются только строками в Dart. Без этого файла сжатие ресурсов
     # в релизной сборке выбрасывает кнопки audio_service, плагин падает, и радио
@@ -214,19 +289,18 @@ def patch_android() -> None:
         keep,
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<resources xmlns:tools="http://schemas.android.com/tools"\n'
-        '    tools:keep="@drawable/ic_stat_wave,@drawable/audio_service_*" />\n',
+        '    tools:keep="@drawable/ic_stat_wave,@drawable/ic_media_*,@drawable/audio_service_*" />\n',
     )
 
     # MainActivity должна наследоваться от AudioServiceActivity
     for activity in (ROOT / "android/app/src/main").rglob("MainActivity.kt"):
         code = read(activity)
-        if "AudioServiceActivity" in code:
+        if "wave_radio/device" in code:
             continue
-        code = code.replace(
-            "import io.flutter.embedding.android.FlutterActivity",
-            "import com.ryanheise.audioservice.AudioServiceActivity",
-        ).replace("FlutterActivity()", "AudioServiceActivity()")
-        write(activity, code)
+        package = re.search(r"^package .+$", code, re.M)
+        if not package:
+            sys.exit(f"Android: не понял {activity.name}")
+        write(activity, package.group(0) + "\n" + MAIN_ACTIVITY)
         print(f"Android: {activity.name} обновлён")
 
 
@@ -499,6 +573,7 @@ def patch_media_kit() -> None:
 
 if __name__ == "__main__":
     patch_android()
+    patch_android_tv()
     patch_android_app_id()
     patch_android_focus()
     patch_android_signing()

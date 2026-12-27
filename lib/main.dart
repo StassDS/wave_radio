@@ -13,6 +13,7 @@ import 'services/app_settings.dart';
 import 'services/audio_focus.dart';
 import 'services/audio_handler.dart';
 import 'services/cover_service.dart';
+import 'services/device_kind.dart';
 import 'services/crash_log.dart';
 import 'services/favorites_store.dart';
 import 'services/player_service.dart';
@@ -90,6 +91,11 @@ Future<void> _bootstrap() async {
   final settings = AppSettings(prefs);
   final themeManager = ThemeManager(prefs);
   await themeManager.init();
+  await DeviceKind.init(prefs);
+  if (DeviceKind.isTv) {
+    // рамка выбранной кнопки видна сразу, а не после первого нажатия
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+  }
   final favorites = FavoritesStore(prefs)..load();
   final recordings = RecordingsStore();
   await recordings.load();
@@ -122,7 +128,7 @@ Future<void> _bootstrap() async {
   if (Platform.isAndroid || Platform.isLinux || Platform.isWindows) {
     try {
       await AudioService.init(
-        builder: () => WaveAudioHandler(player),
+        builder: () => WaveAudioHandler(player, favorites),
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'io.github.stassds.wave_radio.playback',
           androidNotificationChannelName: 'Воспроизведение',
@@ -145,6 +151,16 @@ Future<void> _bootstrap() async {
       );
   themeManager.addListener(syncChrome);
   settings.addListener(syncChrome);
+
+  // Адаптивная тема берёт цвета с того же, что показано в плеере:
+  // с обложки трека, а без неё — с логотипа станции.
+  void followCover() => themeManager.followCover(
+        cover: player.coverUrl,
+        logo: player.current?.favicon,
+        station: player.current?.id,
+      );
+  player.addListener(followCover);
+  followCover();
 
   runApp(
     MultiProvider(

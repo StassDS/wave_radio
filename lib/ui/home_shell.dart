@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../services/app_settings.dart';
 import '../services/player_service.dart';
+import '../services/device_kind.dart';
 import '../theme/radio_theme.dart';
 import '../theme/theme_manager.dart';
 import '../services/mini_window.dart';
@@ -13,6 +15,7 @@ import '../widgets/mini_window_view.dart';
 import '../widgets/update_dialog.dart';
 import '../widgets/now_playing_panel.dart';
 import '../widgets/theme_decor.dart';
+import '../widgets/tv_rail.dart';
 import 'catalog_page.dart';
 import 'devices_page.dart';
 import 'library_page.dart';
@@ -48,6 +51,7 @@ class _HomeShellState extends State<HomeShell> {
       // Android 13+: без разрешения на уведомления нет мини-плеера в шторке.
       // Запрашиваем, когда окно уже на экране (раньше система молча отказывала).
       unawaited(ensureNotificationPermission());
+      if (DeviceKind.isTv) _focusPage();
       if (mounted && context.read<AppSettings>().checkUpdates) {
         checkForUpdates(context);
       }
@@ -64,6 +68,32 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (v == AppView.devices) context.read<PlayerService>().cast.scan();
     setState(() => _view = v);
+    if (DeviceKind.isTv) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focusPage());
+    }
+  }
+
+  final FocusNode _page =
+      FocusNode(debugLabel: 'page', canRequestFocus: false, skipTraversal: true);
+
+  @override
+  void dispose() {
+    _page.dispose();
+    super.dispose();
+  }
+
+  /// Пульт попадает на первую кнопку открытого раздела. В пустом разделе
+  /// выбирать нечего: выбор остаётся в меню.
+  void _focusPage() {
+    if (!mounted) return;
+    final all = _page.traversalDescendants.where((n) => n.context != null).toList();
+    if (all.isEmpty) return;
+    // самая левая кнопка верхнего ряда: в ряду кнопки бывают разной высоты
+    final top = all.map((n) => n.rect.center.dy).reduce(math.min);
+    all
+        .where((n) => n.rect.center.dy < top + 20)
+        .reduce((a, b) => a.rect.left <= b.rect.left ? a : b)
+        .requestFocus();
   }
 
   void _openEditor(WaveTheme source, {String? replaceId}) {
@@ -97,6 +127,16 @@ class _HomeShellState extends State<HomeShell> {
       AppView.themeEditor => 'Редактор темы',
       AppView.settings => 'Настройки',
     };
+
+    // на телевизоре разделы открываются из меню слева
+    if (DeviceKind.isTv) {
+      return AppBar(
+        automaticallyImplyLeading: false,
+        toolbarHeight: 44,
+        titleSpacing: 14,
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+      );
+    }
 
     return AppBar(
       centerTitle: true,
@@ -170,38 +210,108 @@ class _HomeShellState extends State<HomeShell> {
   Widget _main() {
     return Scaffold(
       appBar: _appBar(),
-      body: IndexedStack(
-        index: _view.index,
-        children: [
-          LibraryPage(onDiscover: () => _go(AppView.discover)),
-          const CatalogPage(),
-          const RecordingsPage(),
-          const RollbackPage(),
-          const VisualizersPage(),
-          const DevicesPage(),
-          ThemesPage(onEdit: _openEditor),
-          _editSource == null
-              ? const SizedBox.shrink()
-              : _view == AppView.themeEditor
-                  ? ThemeEditorPage(
-                      key: ValueKey(_editorGen),
-                      source: _editSource!,
-                      replaceId: _editReplaceId,
-                      onClose: () => _go(AppView.themes),
-                    )
-                  : const SizedBox.shrink(),
-          SettingsPage(
-            onOpenVisualizers: () => _go(AppView.visualizers),
-            onOpenDevices: () {
-              _cameFromSettings = true;
-              _go(AppView.devices);
-            },
-            onOpenThemes: () {
-              _cameFromSettings = true;
-              _go(AppView.themes);
-            },
+      body: Focus(
+        focusNode: _page,
+        child: IndexedStack(
+          index: _view.index,
+          children: _onlyVisibleFocus([
+            LibraryPage(onDiscover: () => _go(AppView.discover)),
+            const CatalogPage(),
+            const RecordingsPage(),
+            const RollbackPage(),
+            const VisualizersPage(),
+            const DevicesPage(),
+            ThemesPage(onEdit: _openEditor),
+            _editSource == null
+                ? const SizedBox.shrink()
+                : _view == AppView.themeEditor
+                    ? ThemeEditorPage(
+                        key: ValueKey(_editorGen),
+                        source: _editSource!,
+                        replaceId: _editReplaceId,
+                        onClose: () => _go(AppView.themes),
+                      )
+                    : const SizedBox.shrink(),
+            SettingsPage(
+              onOpenVisualizers: () => _go(AppView.visualizers),
+              onOpenDevices: () {
+                _cameFromSettings = true;
+                _go(AppView.devices);
+              },
+              onOpenThemes: () {
+                _cameFromSettings = true;
+                _go(AppView.themes);
+              },
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Скрытые разделы остаются в памяти, но кнопки в них выбрать нельзя.
+  List<Widget> _onlyVisibleFocus(List<Widget> pages) => [
+        for (final (i, p) in pages.indexed)
+          ExcludeFocus(excluding: i != _view.index, child: p),
+      ];
+
+  /// Телевизор: меню слева, раздел, «Сейчас играет» справа. По краям запас:
+  /// часть телевизоров обрезает картинку.
+  Widget _tvBody(WaveTheme theme) {
+    TvRailItem item(IconData icon, String label, AppView v, {Set<AppView> also = const {}}) =>
+        TvRailItem(icon, label, () {
+          _cameFromSettings = false;
+          _go(v);
+        }, selected: _view == v || also.contains(_view));
+
+    return ThemeObjects(
+      child: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 28, 16),
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: TvRail.width + 4),
+                child: Row(
+                  children: [
+                    Expanded(child: _main()),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 310,
+                      child: Material(
+                        color: theme.surface,
+                        clipBehavior: Clip.antiAlias,
+                        borderRadius: BorderRadius.circular(theme.radius),
+                        child: const NowPlayingPanel(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: TvRail(
+                  color: theme.solidSurface,
+                  items: [
+                    item(Icons.favorite, 'Избранное', AppView.library),
+                    item(Icons.search, 'Каталог', AppView.discover),
+                    item(Icons.library_music_outlined, 'Записи', AppView.recordings),
+                    item(Icons.history, 'Откат', AppView.rollback),
+                    TvRailItem(Icons.auto_awesome, 'Визуализатор',
+                        () => SceneScreen.open(context)),
+                    item(Icons.devices_other, 'Устройства', AppView.devices),
+                    item(Icons.palette_outlined, 'Темы', AppView.themes,
+                        also: {AppView.themeEditor}),
+                    item(Icons.settings_outlined, 'Настройки', AppView.settings,
+                        also: {AppView.visualizers}),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -213,7 +323,9 @@ class _HomeShellState extends State<HomeShell> {
     if (context.watch<MiniWindow>().active) return const MiniWindowView();
 
     Widget body;
-    if (wide) {
+    if (DeviceKind.isTv) {
+      body = _tvBody(theme);
+    } else if (wide) {
       body = ThemeObjects(
         child: Scaffold(
           body: Row(

@@ -11,6 +11,7 @@ uniform float uLevel;   // общая громкость
 uniform vec3 uA;        // цвета сцены
 uniform vec3 uB;
 uniform vec3 uC;
+uniform float uLite;    // 1 — облегчённый расчёт для слабых видеочипов
 uniform sampler2D uBands;  // спектр: x от низких частот к высоким
 
 out vec4 fragColor;
@@ -28,9 +29,22 @@ mat2 rot(float a) {
   return mat2(c, -s, s, c);
 }
 
-float hash1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
-float hash2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+// Случайные числа без синуса: они нужны на каждом шаге луча, а синус дорогой.
+float hash1(float n) {
+  n = fract(n * 0.1031);
+  n *= n + 33.33;
+  return fract(n * (n + n));
+}
+float hash2(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float hash3(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
 
 // Плавный переход по трём цветам сцены.
 vec3 ramp(float x) {

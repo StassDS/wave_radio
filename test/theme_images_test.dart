@@ -291,8 +291,8 @@ void main() {
           body: StatefulBuilder(builder: (_, setState) {
             void change(VoidCallback f) => setState(f);
             return ListView(children: [
-              BackgroundImageEditor(draft: draft, change: change),
-              ObjectsEditor(draft: draft, change: change),
+              BackgroundImageEditor(draft: draft, change: change, onAdded: (_) {}),
+              ObjectsEditor(draft: draft, change: change, onAdded: (_) {}),
               ParticlesEditor(draft: draft, change: change),
             ]);
           }),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'theme_drawing.dart';
 import 'theme_images.dart';
@@ -35,6 +36,7 @@ class WaveTheme {
     required this.stationView,
     required this.playerBar,
     required this.showArtwork,
+    required this.adaptive,
     required this.builtIn,
     required this.raw,
   });
@@ -59,6 +61,9 @@ class WaveTheme {
   final StationView stationView;
   final PlayerBarStyle playerBar;
   final bool showArtwork;
+
+  /// Цвета берутся с обложки; записанные в теме — пока обложки нет.
+  final bool adaptive;
   final bool builtIn;
   final Map<String, dynamic> raw;
 
@@ -150,8 +155,26 @@ class WaveTheme {
       showArtwork: layout['showArtwork'] is bool
           ? layout['showArtwork'] as bool
           : true,
+      adaptive: j['adaptive'] == true,
       builtIn: builtIn,
       raw: j,
+    );
+  }
+
+  /// Верхний край окна: под цвет подбираются значки строки состояния.
+  Color get topColor => (hasGradient ? gradient.first : background).withValues(alpha: 1);
+
+  /// Системные панели Android.
+  SystemUiOverlayStyle get systemBars {
+    final dark = ThemeData.estimateBrightnessForColor(topColor) == Brightness.dark;
+    final icons = dark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: icons,
+      statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: solidSurface.withValues(alpha: 1),
+      systemNavigationBarIconBrightness: icons,
+      systemNavigationBarDividerColor: Colors.transparent,
     );
   }
 
@@ -192,6 +215,8 @@ class WaveTheme {
         backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
+        // сама панель прозрачная, и Flutter счёл бы её тёмной
+        systemOverlayStyle: systemBars,
         foregroundColor: text,
       ),
       cardTheme: CardThemeData(
@@ -252,6 +277,7 @@ class WaveTheme {
         'name': name,
         'author': author,
         'brightness': brightness == Brightness.dark ? 'dark' : 'light',
+        if (adaptive) 'adaptive': true,
         'colors': {
           'background': hex(background),
           'surface': hex(surface),
